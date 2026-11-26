@@ -1,3 +1,4 @@
+using Hermes.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -12,7 +13,8 @@ public static class ExecutionModuleExtensions
     public static IEndpointRouteBuilder MapExecutionEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/platform/executions/status", () =>
-            Results.Ok(new { service = "Hermes.Execution", status = "ready" }));
+            Results.Ok(new { service = "Hermes.Execution", status = "ready" }))
+            .RequireAuthorization(SecurityConstants.Policies.PipelineRead);
 
         return endpoints;
     }

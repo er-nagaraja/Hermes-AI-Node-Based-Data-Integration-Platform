@@ -1,10 +1,71 @@
 @page "/"
+@inject NavigationManager Navigation
+@inject HttpClient Http
 
 <MudContainer MaxWidth="MaxWidth.Large" Class="mt-8">
     <MudPaper Class="pa-6">
-        <MudText Typo="Typo.h4" GutterBottom="true">Hermes AI — Data Integration Platform</MudText>
-        <MudText Typo="Typo.body1">
-            PoC workspace scaffolded. Visual pipeline canvas, node configuration forms, and Hermes AI chat will be mounted here.
-        </MudText>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+            <MudText Typo="Typo.h4">Hermes AI — Data Integration Platform</MudText>
+            <AuthorizeView>
+                <Authorized Context="auth">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                        <MudChip T="string" Color="Color.Primary" Variant="Variant.Outlined">
+                            @(auth.User.Identity?.Name ?? "Authenticated")
+                        </MudChip>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="BeginLogout">
+                            Sign out
+                        </MudButton>
+                    </MudStack>
+                </Authorized>
+                <NotAuthorized>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="BeginLogin">
+                        Sign in (OIDC PKCE)
+                    </MudButton>
+                </NotAuthorized>
+            </AuthorizeView>
+        </MudStack>
+
+        <AuthorizeView>
+            <Authorized Context="auth">
+                <MudText Typo="Typo.body2" Class="mb-3">
+                    Workspace: <b>@(auth.User.FindFirst("workspace_id")?.Value ?? "none")</b> |
+                    Role: <b>@(auth.User.FindFirst("workspace_role")?.Value ?? "unknown")</b>
+                </MudText>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CheckProtectedEndpointsAsync">
+                    Verify Protected APIs
+                </MudButton>
+                @if (!string.IsNullOrWhiteSpace(_apiStatus))
+                {
+                    <MudAlert Severity="Severity.Info" Class="mt-4">@_apiStatus</MudAlert>
+                }
+            </Authorized>
+            <NotAuthorized>
+                <MudText Typo="Typo.body1">
+                    Sign in via OpenIddict (Authorization Code + PKCE) to access pipelines, workspace settings, and Hermes AI.
+                </MudText>
+            </NotAuthorized>
+        </AuthorizeView>
     </MudPaper>
 </MudContainer>
+
+@code {
+    private string? _apiStatus;
+
+    private void BeginLogin() => Navigation.NavigateToLogin("authentication/login");
+
+    private void BeginLogout() => Navigation.NavigateToLogout("authentication/logout");
+
+    private async Task CheckProtectedEndpointsAsync()
+    {
+        try
+        {
+            var nodes = await Http.GetStringAsync("/api/platform/nodes");
+            var agent = await Http.GetStringAsync("/api/agent/status");
+            _apiStatus = $"Nodes: {nodes} | Agent: {agent}";
+        }
+        catch (Exception ex)
+        {
+            _apiStatus = $"API check failed: {ex.Message}";
+        }
+    }
+}

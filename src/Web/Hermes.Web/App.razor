@@ -3,13 +3,21 @@
 <MudDialogProvider />
 <MudSnackbarProvider />
 
-<Router AppAssembly="@typeof(App).Assembly">
-    <Found Context="routeData">
-        <RouteView RouteData="@routeData" />
-    </Found>
-    <NotFound>
-        <MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
-            <MudText Typo="Typo.h5">Page not found</MudText>
-        </MudContainer>
-    </NotFound>
-</Router>
+<CascadingAuthenticationState>
+    <Router AppAssembly="@typeof(App).Assembly">
+        <Found Context="routeData">
+            <AuthorizeRouteView RouteData="@routeData">
+                <NotAuthorized>
+                    <MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
+                        <MudAlert Severity="Severity.Warning">Authentication is required to access this page.</MudAlert>
+                    </MudContainer>
+                </NotAuthorized>
+            </AuthorizeRouteView>
+        </Found>
+        <NotFound>
+            <MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
+                <MudText Typo="Typo.h5">Page not found</MudText>
+            </MudContainer>
+        </NotFound>
+    </Router>
+</CascadingAuthenticationState>

@@ -4,6 +4,7 @@ using Hermes.Nodes.Databricks;
 using Hermes.Nodes.End;
 using Hermes.Nodes.SQLite;
 using Hermes.Nodes.Start;
+using Hermes.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -26,7 +27,12 @@ public static class PipelineModuleExtensions
     public static IEndpointRouteBuilder MapPipelineEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/platform/nodes", (IEnumerable<IWorkflowNode> nodes) =>
-            Results.Ok(nodes.Select(n => new { n.Type })));
+            Results.Ok(nodes.Select(n => new { n.Type })))
+            .RequireAuthorization(SecurityConstants.Policies.PipelineRead);
+
+        endpoints.MapGet("/api/platform/me", (IWorkspaceContextAccessor workspace) =>
+            Results.Ok(workspace.Current))
+            .RequireAuthorization(SecurityConstants.Policies.AuthenticatedUser);
 
         return endpoints;
     }

@@ -1,5 +1,6 @@
 using System.ClientModel;
 using Hermes.Mcp;
+using Hermes.Security;
 using Microsoft.Extensions.AI;
 using OllamaSharp;
 using OpenAI;
@@ -7,6 +8,8 @@ using OpenAI;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
+builder.Services.AddHermesJwtAuthentication(builder.Configuration, builder.Environment);
+builder.Services.AddHermesAuthorizationPolicies();
 builder.Services.AddHermesMcpModule();
 
 builder.Services.AddSingleton<IChatClient>(sp =>
@@ -34,14 +37,20 @@ builder.Services.AddSingleton<IChatClient>(sp =>
 
 var app = builder.Build();
 
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseWorkspaceIsolation();
+
 app.MapDefaultEndpoints();
 app.MapHermesMcpEndpoints();
-app.MapGet("/api/agent/status", (IConfiguration config) => Results.Ok(new
+app.MapGet("/api/agent/status", (IConfiguration config, IWorkspaceContextAccessor workspace) => Results.Ok(new
 {
     service = "Hermes.Agent",
     status = "ready",
     llmProvider = config["LLM:Provider"] ?? "openai-compatible",
-    llmModel = config["LLM:ModelId"] ?? "docker.io/ai/gemma4:e2b-q4_K_M"
-}));
+    llmModel = config["LLM:ModelId"] ?? "docker.io/ai/gemma4:e2b-q4_K_M",
+    workspaceId = workspace.Current?.WorkspaceId
+}))
+.RequireAuthorization(SecurityConstants.Policies.AgentChat);
 
 app.Run();

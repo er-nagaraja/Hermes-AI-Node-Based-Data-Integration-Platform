@@ -231,6 +231,9 @@ services:
       Services__Identity: http://hermes-identity:8080
       Services__Platform: http://hermes-platform:8080
       Services__Agent: http://hermes-agent:8080
+      Oidc__Issuer: http://localhost:8080/
+      Oidc__InternalAuthority: http://hermes-identity:8080
+      Oidc__Audience: hermes-api
     ports:
       - "8080:8080"
     healthcheck:
@@ -290,6 +293,9 @@ services:
       OTEL_SERVICE_NAME: hermes-identity
       OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
       ConnectionStrings__IdentityDb: Host=postgres;Port=5432;Database=identity_db;Username=hermes_identity;Password=${IDENTITY_DB_PASSWORD:-hermes_identity_dev}
+      Oidc__Issuer: http://localhost:8080/
+      Oidc__WebOrigin: http://localhost:8080
+      Oidc__ServiceClientSecret: ${OIDC_SERVICE_CLIENT_SECRET:-hermes-service-dev-secret}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
@@ -320,11 +326,16 @@ services:
         condition: service_healthy
       temporal-server:
         condition: service_healthy
+      hermes-identity:
+        condition: service_healthy
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_HTTP_PORTS: "8080"
       OTEL_SERVICE_NAME: hermes-platform
       OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
+      Oidc__Issuer: http://localhost:8080/
+      Oidc__InternalAuthority: http://hermes-identity:8080
+      Oidc__Audience: hermes-api
       ConnectionStrings__PipelineDb: Host=postgres;Port=5432;Database=pipeline_db;Username=hermes_pipeline;Password=${PIPELINE_DB_PASSWORD:-hermes_pipeline_dev}
       ConnectionStrings__ExecutionDb: Host=postgres;Port=5432;Database=execution_db;Username=hermes_execution;Password=${EXECUTION_DB_PASSWORD:-hermes_execution_dev}
       ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD:-redis_dev_only}
@@ -362,11 +373,16 @@ services:
         condition: service_healthy
       hermes-platform:
         condition: service_healthy
+      hermes-identity:
+        condition: service_healthy
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_HTTP_PORTS: "8080"
       OTEL_SERVICE_NAME: hermes-agent
       OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
+      Oidc__Issuer: http://localhost:8080/
+      Oidc__InternalAuthority: http://hermes-identity:8080
+      Oidc__Audience: hermes-api
       ConnectionStrings__AgentDb: Host=postgres;Port=5432;Database=agent_db;Username=hermes_agent;Password=${AGENT_DB_PASSWORD:-hermes_agent_dev}
       ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER:-hermes}:${RABBITMQ_PASSWORD:-rabbitmq_dev_only}@rabbitmq:5672/
       Services__Platform: http://hermes-platform:8080

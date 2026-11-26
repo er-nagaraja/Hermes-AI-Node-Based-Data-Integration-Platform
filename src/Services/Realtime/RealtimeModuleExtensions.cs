@@ -1,3 +1,4 @@
+using Hermes.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.SignalR;
@@ -8,8 +9,14 @@ namespace Hermes.Realtime;
 
 public sealed class HermesHub : Hub
 {
-    public Task JoinWorkspace(string workspaceId) =>
-        Groups.AddToGroupAsync(Context.ConnectionId, workspaceId);
+    public Task JoinWorkspace(string workspaceId)
+    {
+        var tokenWorkspace = Context.User?.FindFirst(SecurityConstants.WorkspaceClaim)?.Value;
+        if (!string.Equals(tokenWorkspace, workspaceId, StringComparison.OrdinalIgnoreCase))
+            throw new HubException("Workspace access denied.");
+
+        return Groups.AddToGroupAsync(Context.ConnectionId, workspaceId);
+    }
 }
 
 public static class RealtimeModuleExtensions
@@ -28,7 +35,9 @@ public static class RealtimeModuleExtensions
 
     public static IEndpointRouteBuilder MapRealtimeEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapHub<HermesHub>("/hubs/hermes");
+        endpoints.MapHub<HermesHub>("/hubs/hermes")
+            .RequireAuthorization(SecurityConstants.Policies.AuthenticatedUser);
+
         return endpoints;
     }
 }

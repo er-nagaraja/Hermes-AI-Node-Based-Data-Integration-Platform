@@ -1,15 +1,23 @@
 using Hermes.Execution;
 using Hermes.Pipeline;
 using Hermes.Realtime;
+using Hermes.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
+builder.Services.AddHermesJwtAuthentication(builder.Configuration, builder.Environment);
+builder.Services.AddHermesAuthorizationPolicies();
+
 builder.Services.AddPipelineModule();
 builder.Services.AddRealtimeModule(builder.Configuration);
 builder.Services.AddExecutionModule();
 
 var app = builder.Build();
+
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseWorkspaceIsolation();
 
 app.MapDefaultEndpoints();
 app.MapPipelineEndpoints();

@@ -1,3 +1,4 @@
+using Hermes.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -15,8 +16,12 @@ public static class McpModuleExtensions
 
     public static IEndpointRouteBuilder MapHermesMcpEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapMcp("/mcp");
-        endpoints.MapGet("/mcp/status", () => Results.Ok(new { service = "Hermes.Mcp", status = "ready" }));
+        endpoints.MapMcp("/mcp")
+            .RequireAuthorization(SecurityConstants.Policies.McpAccess);
+
+        endpoints.MapGet("/mcp/status", () => Results.Ok(new { service = "Hermes.Mcp", status = "ready" }))
+            .RequireAuthorization(SecurityConstants.Policies.McpAccess);
+
         return endpoints;
     }
 }
