@@ -295,7 +295,10 @@ services:
       ConnectionStrings__IdentityDb: Host=postgres;Port=5432;Database=identity_db;Username=hermes_identity;Password=${IDENTITY_DB_PASSWORD:-hermes_identity_dev}
       Oidc__Issuer: http://localhost:8080/
       Oidc__WebOrigin: http://localhost:8080
+      Oidc__KeyDirectory: /var/lib/hermes/keys
       Oidc__ServiceClientSecret: ${OIDC_SERVICE_CLIENT_SECRET:-hermes-service-dev-secret}
+    volumes:
+      - identity_keys:/var/lib/hermes/keys
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
@@ -446,6 +449,7 @@ volumes:
   redis_data:
   rabbitmq_data:
   hermes_datasets:
+  identity_keys:
   ollama_data:
 
 networks:

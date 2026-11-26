@@ -4,10 +4,12 @@
 @using System.Net.Http.Headers
 @using System.Text.Json
 @using Microsoft.AspNetCore.SignalR.Client
+@using Microsoft.JSInterop
 @inject HttpClient Http
 @inject ISnackbar Snackbar
 @inject NavigationManager Navigation
 @inject IAccessTokenProvider TokenProvider
+@inject IJSRuntime JS
 
 <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="mt-4">
     <MudPaper Class="pa-3 mb-3">
@@ -247,6 +249,53 @@
                             }
                         </div>
                     </MudTabPanel>
+
+                    <MudTabPanel Text="MCP">
+                        <div class="pt-3">
+                            <MudText Typo="Typo.subtitle2" Class="mb-1">External MCP Client Config (Streamable HTTP)</MudText>
+                            <MudText Typo="Typo.caption" Class="d-block mb-3">
+                                Copy into <code>.vscode/mcp.json</code>, Cursor, or Claude MCP settings. Uses your current workspace-scoped Bearer token.
+                            </MudText>
+
+                            <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" Class="mb-3">
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="MudBlazor.Size.Small" OnClick="CopyMcpConfigAsync">
+                                    Copy MCP Config
+                                </MudButton>
+                                <MudButton Variant="Variant.Outlined" Color="Color.Secondary" Size="MudBlazor.Size.Small" OnClick="CopyAccessTokenAsync">
+                                    Copy Token
+                                </MudButton>
+                                <MudButton Variant="Variant.Outlined" Size="MudBlazor.Size.Small" OnClick="ToggleTokenVisibilityAsync">
+                                    @(_showMcpToken ? "Hide Token" : "Show Token")
+                                </MudButton>
+                                <MudButton Variant="Variant.Outlined" Color="Color.Info" Size="MudBlazor.Size.Small" OnClick="TestMcpStatusAsync">
+                                    Test /mcp/status
+                                </MudButton>
+                            </MudStack>
+
+                            <MudTextField T="string"
+                                          Label="mcp.json"
+                                          Value="@_mcpConfigPreview"
+                                          ReadOnly="true"
+                                          Lines="13"
+                                          Variant="Variant.Outlined"
+                                          Style="font-family: monospace; font-size: 12px;" />
+
+                            @if (!string.IsNullOrWhiteSpace(_mcpTestResult))
+                            {
+                                <MudAlert Severity="@(_mcpTestOk ? Severity.Success : Severity.Warning)" Class="mt-3">
+                                    @_mcpTestResult
+                                    @if (!_mcpTestOk)
+                                    {
+                                        <div class="mt-2">
+                                            <MudButton Size="MudBlazor.Size.Small" Variant="Variant.Outlined" OnClick="ReauthenticateAsync">
+                                                Refresh Login Token
+                                            </MudButton>
+                                        </div>
+                                    }
+                                </MudAlert>
+                            }
+                        </div>
+                    </MudTabPanel>
                 </MudTabs>
             </MudPaper>
         </MudItem>
@@ -349,6 +398,10 @@
     private NodePreview? _previewResult;
     private PipelineRunDto? _activeRun;
     private int _nodeCounter;
+    private string _mcpConfigPreview = "Loading MCP config...";
+    private string? _mcpTestResult;
+    private bool _mcpTestOk;
+    private bool _showMcpToken;
 
     protected override async Task OnInitializedAsync()
     {
@@ -369,8 +422,16 @@
             {
                 await LoadPipelineAsync(_pipelines[0].Id);
             }
+            else
+            {
+                await RefreshMcpConfigPreviewAsync();
+            }
 
             await ConnectSignalRAsync();
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            Navigation.NavigateToLogin("authentication/login");
         }
         catch (Exception ex)
         {
@@ -471,6 +532,7 @@
 
         RenderGraph(dto.Graph);
         await LoadProposalsAsync();
+        await RefreshMcpConfigPreviewAsync();
     }
 
     private async Task LoadProposalsAsync()
@@ -777,6 +839,104 @@
         if (_selectedNode is not null)
             _selectedNode.Configuration[key] = value;
     }
+
+    private async Task<string?> GetCurrentAccessTokenAsync()
+    {
+        var tokenResult = await TokenProvider.RequestAccessToken();
+        return tokenResult.TryGetToken(out var token) ? token.Value : null;
+    }
+
+    private async Task<string> BuildMcpConfigJsonAsync(bool maskToken)
+    {
+        var token = await GetCurrentAccessTokenAsync();
+        var displayToken = string.IsNullOrEmpty(token)
+            ? "<sign-in-required>"
+            : maskToken && token.Length > 20
+                ? string.Concat(token.AsSpan(0, 12), "...", token.AsSpan(token.Length - 6))
+                : token;
+
+        var mcpUrl = $"{Navigation.BaseUri.TrimEnd('/')}/mcp";
+        var payload = new
+        {
+            servers = new Dictionary<string, object>
+            {
+                ["hermes-ai"] = new
+                {
+                    type = "http",
+                    url = mcpUrl,
+                    headers = new Dictionary<string, string>
+                    {
+                        ["Authorization"] = $"Bearer {displayToken}",
+                        ["X-Hermes-Workspace-Id"] = _workspaceId.ToString()
+                    }
+                }
+            }
+        };
+
+        return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    private async Task RefreshMcpConfigPreviewAsync()
+    {
+        _mcpConfigPreview = await BuildMcpConfigJsonAsync(maskToken: !_showMcpToken);
+    }
+
+    private async Task ToggleTokenVisibilityAsync()
+    {
+        _showMcpToken = !_showMcpToken;
+        await RefreshMcpConfigPreviewAsync();
+    }
+
+    private async Task CopyMcpConfigAsync()
+    {
+        var json = await BuildMcpConfigJsonAsync(maskToken: false);
+        await CopyToClipboardAsync(json, "Copied MCP config (with Bearer token) to clipboard.");
+    }
+
+    private async Task CopyAccessTokenAsync()
+    {
+        var token = await GetCurrentAccessTokenAsync();
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            Snackbar.Add("No active access token found. Please sign in again.", Severity.Warning);
+            return;
+        }
+
+        await CopyToClipboardAsync(token, "Copied Bearer access token to clipboard.");
+    }
+
+    private async Task CopyToClipboardAsync(string text, string successMessage)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            Snackbar.Add(successMessage, Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Clipboard copy failed: {ex.Message}", Severity.Warning);
+        }
+    }
+
+    private async Task TestMcpStatusAsync()
+    {
+        try
+        {
+            var response = await Http.GetAsync("/mcp/status");
+            var body = await response.Content.ReadAsStringAsync();
+            _mcpTestOk = response.IsSuccessStatusCode;
+            _mcpTestResult = response.IsSuccessStatusCode
+                ? $"OK ({(int)response.StatusCode}): {body}"
+                : $"HTTP {(int)response.StatusCode}: {body} — If you logged in before MCP scope was enabled, click Refresh Login Token.";
+        }
+        catch (Exception ex)
+        {
+            _mcpTestOk = false;
+            _mcpTestResult = $"Error: {ex.Message}";
+        }
+    }
+
+    private void ReauthenticateAsync() => Navigation.NavigateToLogin("authentication/login");
 
     public async ValueTask DisposeAsync()
     {

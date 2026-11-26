@@ -1,3 +1,4 @@
+using Hermes.Observability;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,11 +43,14 @@ public static class HermesServiceDefaultsExtensions
             {
                 metrics.AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
-                    .AddRuntimeInstrumentation();
+                    .AddRuntimeInstrumentation()
+                    .AddMeter(TelemetryConstants.MeterName);
             })
             .WithTracing(tracing =>
             {
                 tracing.AddSource(builder.Environment.ApplicationName)
+                    .AddSource(TelemetryConstants.ActivitySourceName)
+                    .AddSource("Temporalio.*")
                     .AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation();
             });

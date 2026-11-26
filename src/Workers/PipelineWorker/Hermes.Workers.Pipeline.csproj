@@ -4,6 +4,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\Contracts\Hermes.Contracts.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Observability\Hermes.Observability.csproj" />
     <ProjectReference Include="..\..\Nodes\Core\Hermes.Nodes.Core.csproj" />
     <ProjectReference Include="..\..\Nodes\Start\Hermes.Nodes.Start.csproj" />
     <ProjectReference Include="..\..\Nodes\SQLite\Hermes.Nodes.SQLite.csproj" />

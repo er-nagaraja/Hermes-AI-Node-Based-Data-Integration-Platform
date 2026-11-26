@@ -10,7 +10,9 @@ public static class McpModuleExtensions
 {
     public static IServiceCollection AddHermesMcpModule(this IServiceCollection services)
     {
-        services.AddMcpServer().WithHttpTransport();
+        services.AddMcpServer()
+            .WithHttpTransport()
+            .WithTools<HermesMcpTools>();
         return services;
     }
 

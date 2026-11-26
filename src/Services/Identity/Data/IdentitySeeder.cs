@@ -120,7 +120,8 @@ public static class IdentitySeeder
         var appManager = sp.GetRequiredService<IOpenIddictApplicationManager>();
         var webOrigin = (configuration["Oidc:WebOrigin"] ?? "http://localhost:8080").TrimEnd('/');
 
-        if (await appManager.FindByClientIdAsync("hermes-web", ct) is null)
+        var existingWebApp = await appManager.FindByClientIdAsync("hermes-web", ct);
+        if (existingWebApp is null)
         {
             await appManager.CreateAsync(new OpenIddictApplicationDescriptor
             {
@@ -146,13 +147,25 @@ public static class IdentitySeeder
                     Permissions.Prefixes.Scope + SecurityConstants.Scopes.PipelineRead,
                     Permissions.Prefixes.Scope + SecurityConstants.Scopes.PipelineWrite,
                     Permissions.Prefixes.Scope + SecurityConstants.Scopes.PipelineExecute,
-                    Permissions.Prefixes.Scope + SecurityConstants.Scopes.AgentChat
+                    Permissions.Prefixes.Scope + SecurityConstants.Scopes.AgentChat,
+                    Permissions.Prefixes.Scope + SecurityConstants.Scopes.McpAccess
                 },
                 Requirements =
                 {
                     Requirements.Features.ProofKeyForCodeExchange
                 }
             }, ct);
+        }
+        else
+        {
+            var mcpPermission = Permissions.Prefixes.Scope + SecurityConstants.Scopes.McpAccess;
+            var descriptor = new OpenIddictApplicationDescriptor();
+            await appManager.PopulateAsync(descriptor, existingWebApp, ct);
+            if (!descriptor.Permissions.Contains(mcpPermission))
+            {
+                descriptor.Permissions.Add(mcpPermission);
+                await appManager.UpdateAsync(existingWebApp, descriptor, ct);
+            }
         }
 
         if (await appManager.FindByClientIdAsync("hermes-service", ct) is null)

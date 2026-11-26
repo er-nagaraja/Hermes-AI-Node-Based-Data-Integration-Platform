@@ -1,10 +1,11 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
 using Hermes.Agent.Data;
-using Hermes.Agent.Services;
 using Hermes.Agent.Tools;
 using Hermes.Contracts;
 using Hermes.Messaging;
+using Hermes.Observability;
 using Hermes.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
@@ -31,8 +32,9 @@ public static class AgentEndpoints
             AgentChatRequest request,
             IWorkspaceContextAccessor workspace,
             AgentDbContext db,
-            PlatformApiClient platform,
+            IPlatformGateway platform,
             IChatClient chatClient,
+            IConfiguration configuration,
             IEventBus eventBus,
             CancellationToken ct) =>
         {
@@ -94,18 +96,53 @@ public static class AgentEndpoints
 
             var toolSession = new HermesAgentToolSession(session.Id, workspaceId, userId, request.UiContext, platform, db);
             var options = new ChatOptions { Tools = toolSession.BuildTools() };
+            var llmProvider = configuration["LLM:Provider"] ?? "openai-compatible";
+            var llmModel = configuration["LLM:ModelId"] ?? "docker.io/ai/gemma4:e2b-q4_K_M";
 
+            using var aiActivity = HermesTelemetry.Source.StartActivity("agent.chat");
+            aiActivity?.SetTag("workspace.id", workspaceId.ToString());
+            aiActivity?.SetTag("llm.provider", llmProvider);
+            aiActivity?.SetTag("llm.model", llmModel);
+
+            var sw = Stopwatch.StartNew();
             string replyText;
             try
             {
                 var response = await chatClient.GetResponseAsync(messages, options, ct);
+                sw.Stop();
+
+                var inputTokens = response.Usage?.InputTokenCount ?? 0;
+                var outputTokens = response.Usage?.OutputTokenCount ?? 0;
+                aiActivity?.SetTag("ai.latency_ms", sw.Elapsed.TotalMilliseconds);
+                aiActivity?.SetTag("ai.tokens.input", inputTokens);
+                aiActivity?.SetTag("ai.tokens.output", outputTokens);
+
+                HermesTelemetry.AiRequestsCounter.Add(1,
+                    new KeyValuePair<string, object?>("provider", llmProvider),
+                    new KeyValuePair<string, object?>("model", llmModel),
+                    new KeyValuePair<string, object?>("outcome", "success"));
+                HermesTelemetry.AiDurationMs.Record(sw.Elapsed.TotalMilliseconds,
+                    new KeyValuePair<string, object?>("provider", llmProvider),
+                    new KeyValuePair<string, object?>("model", llmModel));
+                if (inputTokens > 0)
+                    HermesTelemetry.AiInputTokensCounter.Add(inputTokens, new KeyValuePair<string, object?>("model", llmModel));
+                if (outputTokens > 0)
+                    HermesTelemetry.AiOutputTokensCounter.Add(outputTokens, new KeyValuePair<string, object?>("model", llmModel));
+
                 replyText = string.IsNullOrWhiteSpace(response.Text)
                     ? "Completed tool check."
                     : response.Text.Trim();
             }
             catch (Exception ex)
             {
-                replyText = $"LLM call failed ({ex.Message}). Ensure Docker Model Runner / local LLM endpoint is reachable.";
+                sw.Stop();
+                var redactedErr = RedactionHelper.RedactText(ex.Message);
+                aiActivity?.SetStatus(ActivityStatusCode.Error, redactedErr);
+                HermesTelemetry.AiRequestsCounter.Add(1,
+                    new KeyValuePair<string, object?>("provider", llmProvider),
+                    new KeyValuePair<string, object?>("model", llmModel),
+                    new KeyValuePair<string, object?>("outcome", "error"));
+                replyText = $"LLM call failed ({redactedErr}). Ensure Docker Model Runner / local LLM endpoint is reachable.";
             }
 
             var assistantMsg = new ChatMessageEntity
@@ -176,7 +213,7 @@ public static class AgentEndpoints
             Guid proposalId,
             IWorkspaceContextAccessor workspace,
             AgentDbContext db,
-            PlatformApiClient platform,
+            IPlatformGateway platform,
             IEventBus eventBus,
             CancellationToken ct) =>
         {
@@ -231,6 +268,8 @@ public static class AgentEndpoints
             proposal.DecidedAtUtc = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(ct);
 
+            HermesTelemetry.ProposalDecisionsCounter.Add(1, new KeyValuePair<string, object?>("decision", "approved"));
+
             await platform.PublishRealtimeAsync(workspaceId, PlatformEvents.PipelinePatchApproved, new
             {
                 proposalId = proposal.Id,
@@ -263,6 +302,7 @@ public static class AgentEndpoints
                 proposal.Status = "Rejected";
                 proposal.DecidedAtUtc = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync(ct);
+                HermesTelemetry.ProposalDecisionsCounter.Add(1, new KeyValuePair<string, object?>("decision", "rejected"));
             }
 
             return Results.Ok(ToProposalDto(proposal));

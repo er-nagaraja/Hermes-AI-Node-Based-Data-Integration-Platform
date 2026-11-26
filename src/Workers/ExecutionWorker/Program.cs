@@ -9,6 +9,7 @@ using Hermes.Workers.Pipeline;
 using Hermes.Workers.Source;
 using Hermes.Workers.Transformation;
 using Temporalio.Extensions.Hosting;
+using Temporalio.Extensions.OpenTelemetry;
 
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -26,23 +27,28 @@ var temporalNamespace = builder.Configuration["Temporal:Namespace"] ?? "default"
 
 builder.Services
     .AddHostedTemporalWorker(targetHost, temporalNamespace, TemporalTaskQueues.PipelineWorkflows)
-    .AddWorkflow<PipelineWorkflow>();
+    .AddWorkflow<PipelineWorkflow>()
+    .ConfigureOptions(options => options.Interceptors = [new TracingInterceptor()]);
 
 builder.Services
     .AddHostedTemporalWorker(targetHost, temporalNamespace, TemporalTaskQueues.ActionWorkers)
-    .AddScopedActivities<ActionActivities>();
+    .AddScopedActivities<ActionActivities>()
+    .ConfigureOptions(options => options.Interceptors = [new TracingInterceptor()]);
 
 builder.Services
     .AddHostedTemporalWorker(targetHost, temporalNamespace, TemporalTaskQueues.SourceWorkers)
-    .AddScopedActivities<SourceActivities>();
+    .AddScopedActivities<SourceActivities>()
+    .ConfigureOptions(options => options.Interceptors = [new TracingInterceptor()]);
 
 builder.Services
     .AddHostedTemporalWorker(targetHost, temporalNamespace, TemporalTaskQueues.TransformWorkers)
-    .AddScopedActivities<TransformationActivities>();
+    .AddScopedActivities<TransformationActivities>()
+    .ConfigureOptions(options => options.Interceptors = [new TracingInterceptor()]);
 
 builder.Services
     .AddHostedTemporalWorker(targetHost, temporalNamespace, TemporalTaskQueues.DestinationWorkers)
-    .AddScopedActivities<DestinationActivities>();
+    .AddScopedActivities<DestinationActivities>()
+    .ConfigureOptions(options => options.Interceptors = [new TracingInterceptor()]);
 
 var host = builder.Build();
 await host.RunAsync();

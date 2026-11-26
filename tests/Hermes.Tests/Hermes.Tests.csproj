@@ -11,7 +11,9 @@
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\BuildingBlocks\Observability\Hermes.Observability.csproj" />
     <ProjectReference Include="..\..\src\BuildingBlocks\Security\Hermes.Security.csproj" />
+    <ProjectReference Include="..\..\src\Services\MCP\Hermes.Mcp.csproj" />
     <ProjectReference Include="..\..\src\Nodes\Core\Hermes.Nodes.Core.csproj" />
     <ProjectReference Include="..\..\src\Nodes\Start\Hermes.Nodes.Start.csproj" />
     <ProjectReference Include="..\..\src\Nodes\SQLite\Hermes.Nodes.SQLite.csproj" />

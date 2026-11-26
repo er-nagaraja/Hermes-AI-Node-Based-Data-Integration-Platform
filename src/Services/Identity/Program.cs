@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Hermes.Identity.Data;
 using Hermes.Identity.Endpoints;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -67,8 +69,18 @@ builder.Services.AddOpenIddict()
             "agent:chat",
             "mcp:access");
 
-        options.AddDevelopmentEncryptionCertificate()
-            .AddDevelopmentSigningCertificate();
+        var keyDir = builder.Configuration["Oidc:KeyDirectory"]
+            ?? Path.Combine(Path.GetTempPath(), "hermes-identity-keys");
+        Directory.CreateDirectory(keyDir);
+
+        options.AddEncryptionCertificate(LoadOrCreateCertificate(
+                Path.Combine(keyDir, "encryption.pfx"),
+                "CN=Hermes Identity Encryption",
+                X509KeyUsageFlags.KeyEncipherment))
+            .AddSigningCertificate(LoadOrCreateCertificate(
+                Path.Combine(keyDir, "signing.pfx"),
+                "CN=Hermes Identity Signing",
+                X509KeyUsageFlags.DigitalSignature));
 
         options.DisableAccessTokenEncryption();
 
@@ -109,3 +121,21 @@ app.MapGet("/connect/status", () => Results.Ok(new { service = "Hermes.Identity"
     .AllowAnonymous();
 
 app.Run();
+
+static X509Certificate2 LoadOrCreateCertificate(string pfxPath, string subjectName, X509KeyUsageFlags keyUsage)
+{
+    if (File.Exists(pfxPath))
+    {
+        return X509CertificateLoader.LoadPkcs12FromFile(pfxPath, ReadOnlySpan<char>.Empty, X509KeyStorageFlags.EphemeralKeySet);
+    }
+
+    using var rsa = RSA.Create(2048);
+    var request = new CertificateRequest(subjectName, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+    request.CertificateExtensions.Add(new X509KeyUsageExtension(keyUsage, critical: true));
+
+    var now = DateTimeOffset.UtcNow;
+    using var cert = request.CreateSelfSigned(now.AddMinutes(-5), now.AddYears(2));
+    File.WriteAllBytes(pfxPath, cert.Export(X509ContentType.Pfx));
+
+    return X509CertificateLoader.LoadPkcs12FromFile(pfxPath, ReadOnlySpan<char>.Empty, X509KeyStorageFlags.EphemeralKeySet);
+}

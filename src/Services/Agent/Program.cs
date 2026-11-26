@@ -2,8 +2,10 @@ using System.ClientModel;
 using Hermes.Agent.Data;
 using Hermes.Agent.Endpoints;
 using Hermes.Agent.Services;
+using Hermes.Contracts;
 using Hermes.Mcp;
 using Hermes.Messaging;
+using Hermes.Observability;
 using Hermes.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
@@ -29,6 +31,7 @@ builder.Services.AddHttpClient<PlatformApiClient>(client =>
     client.BaseAddress = new Uri(platformBaseUrl);
     client.Timeout = TimeSpan.FromSeconds(60);
 });
+builder.Services.AddScoped<IPlatformGateway>(sp => sp.GetRequiredService<PlatformApiClient>());
 
 builder.Services.AddSingleton<IChatClient>(sp =>
 {
@@ -49,6 +52,9 @@ builder.Services.AddSingleton<IChatClient>(sp =>
     };
 
     return new ChatClientBuilder(innerClient)
+        .UseOpenTelemetry(
+            sourceName: TelemetryConstants.ActivitySourceName,
+            configure: otel => otel.EnableSensitiveData = false)
         .UseFunctionInvocation(configure: client =>
         {
             client.IncludeDetailedErrors = builder.Environment.IsDevelopment();

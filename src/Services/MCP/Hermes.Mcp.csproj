@@ -6,6 +6,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\Contracts\Hermes.Contracts.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Observability\Hermes.Observability.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\Security\Hermes.Security.csproj" />
   </ItemGroup>
 </Project>

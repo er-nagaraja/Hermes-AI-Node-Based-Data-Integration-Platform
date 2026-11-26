@@ -215,7 +215,7 @@ public static class ConnectEndpoints
         var isReadOnly = string.Equals(role, SecurityConstants.WorkspaceRoles.Viewer, StringComparison.OrdinalIgnoreCase);
         foreach (var scope in requestedScopes)
         {
-            if (isReadOnly && scope is SecurityConstants.Scopes.PipelineWrite or SecurityConstants.Scopes.PipelineExecute)
+            if (isReadOnly && scope is SecurityConstants.Scopes.PipelineWrite or SecurityConstants.Scopes.PipelineExecute or SecurityConstants.Scopes.McpAccess)
                 continue;
 
             yield return scope;

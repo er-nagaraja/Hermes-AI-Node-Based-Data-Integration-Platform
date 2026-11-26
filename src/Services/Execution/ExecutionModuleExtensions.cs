@@ -16,6 +16,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Temporalio.Api.Enums.V1;
 using Temporalio.Client;
+using Temporalio.Extensions.OpenTelemetry;
 
 namespace Hermes.Execution;
 
@@ -39,7 +40,8 @@ public sealed class TemporalClientAccessor(IConfiguration configuration)
             var ns = configuration["Temporal:Namespace"] ?? "default";
             _client = await TemporalClient.ConnectAsync(new TemporalClientConnectOptions(targetHost)
             {
-                Namespace = ns
+                Namespace = ns,
+                Interceptors = [new TracingInterceptor()]
             });
             return _client;
         }

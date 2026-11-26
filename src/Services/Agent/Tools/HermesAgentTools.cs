@@ -1,8 +1,9 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Text.Json;
 using Hermes.Agent.Data;
-using Hermes.Agent.Services;
 using Hermes.Contracts;
+using Hermes.Observability;
 using Microsoft.Extensions.AI;
 
 namespace Hermes.Agent.Tools;
@@ -12,7 +13,7 @@ public sealed class HermesAgentToolSession(
     Guid workspaceId,
     string userId,
     UiContextDto? uiContext,
-    PlatformApiClient platform,
+    IPlatformGateway platform,
     AgentDbContext db)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -360,8 +361,18 @@ public sealed class HermesAgentToolSession(
         IReadOnlyList<PatchOperationDto> operations,
         CancellationToken ct)
     {
+        using var activity = HermesTelemetry.Source.StartActivity("agent.tool.propose_patch");
+        activity?.SetTag("workspace.id", workspaceId.ToString());
+        activity?.SetTag("pipeline.id", current.PipelineId.ToString());
+        activity?.SetTag("pipeline.base_version", current.Version);
+
         var proposedGraph = PipelinePatchApplier.Apply(current.Graph, operations);
         var validation = await platform.ValidatePipelineAsync(proposedGraph, ct);
+
+        HermesTelemetry.ToolCallsCounter.Add(1,
+            new KeyValuePair<string, object?>("source", "agent"),
+            new KeyValuePair<string, object?>("tool", "propose_patch"),
+            new KeyValuePair<string, object?>("outcome", validation.IsValid ? "valid" : "invalid"));
 
         var entity = new PipelinePatchProposalEntity
         {

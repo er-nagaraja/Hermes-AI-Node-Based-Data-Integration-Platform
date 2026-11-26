@@ -3,6 +3,7 @@
     <PackageReference Include="Temporalio" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\BuildingBlocks\Observability\Hermes.Observability.csproj" />
     <ProjectReference Include="..\..\Nodes\Databricks\Hermes.Nodes.Databricks.csproj" />
   </ItemGroup>
 </Project>

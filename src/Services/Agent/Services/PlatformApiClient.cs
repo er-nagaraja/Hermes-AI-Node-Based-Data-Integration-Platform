@@ -6,7 +6,7 @@ using Hermes.Security;
 
 namespace Hermes.Agent.Services;
 
-public sealed class PlatformApiClient(HttpClient http, IHttpContextAccessor httpContextAccessor)
+public sealed class PlatformApiClient(HttpClient http, IHttpContextAccessor httpContextAccessor) : IPlatformGateway
 {
     public async Task<IReadOnlyList<NodeDefinition>> ListNodesAsync(CancellationToken ct = default)
     {
@@ -14,6 +14,14 @@ public sealed class PlatformApiClient(HttpClient http, IHttpContextAccessor http
         using var res = await http.SendAsync(req, ct);
         res.EnsureSuccessStatusCode();
         return await res.Content.ReadFromJsonAsync<List<NodeDefinition>>(ct) ?? [];
+    }
+
+    public async Task<IReadOnlyList<PipelineSummaryDto>> ListPipelinesAsync(CancellationToken ct = default)
+    {
+        using var req = CreateRequest(HttpMethod.Get, "/api/platform/pipelines");
+        using var res = await http.SendAsync(req, ct);
+        res.EnsureSuccessStatusCode();
+        return await res.Content.ReadFromJsonAsync<List<PipelineSummaryDto>>(ct) ?? [];
     }
 
     public async Task<PipelineVersionDto?> GetPipelineAsync(Guid pipelineId, CancellationToken ct = default)
@@ -26,14 +34,13 @@ public sealed class PlatformApiClient(HttpClient http, IHttpContextAccessor http
         return await res.Content.ReadFromJsonAsync<PipelineVersionDto>(ct);
     }
 
-    public async Task<PipelineValidationResponse> ValidatePipelineAsync(PipelineGraph graph, CancellationToken ct = default)
+    public async Task<PipelineVersionDto> CreatePipelineAsync(CreatePipelineRequest payload, CancellationToken ct = default)
     {
-        using var req = CreateRequest(HttpMethod.Post, "/api/platform/pipelines/validate");
-        req.Content = JsonContent.Create(graph);
+        using var req = CreateRequest(HttpMethod.Post, "/api/platform/pipelines");
+        req.Content = JsonContent.Create(payload);
         using var res = await http.SendAsync(req, ct);
         res.EnsureSuccessStatusCode();
-        return await res.Content.ReadFromJsonAsync<PipelineValidationResponse>(ct)
-            ?? new PipelineValidationResponse(false, ["Empty validation response."], []);
+        return (await res.Content.ReadFromJsonAsync<PipelineVersionDto>(ct))!;
     }
 
     public async Task<(HttpStatusCode StatusCode, PipelineVersionDto? Pipeline, string? ErrorBody)> UpdatePipelineAsync(
@@ -51,6 +58,16 @@ public sealed class PlatformApiClient(HttpClient http, IHttpContextAccessor http
         return (res.StatusCode, dto, null);
     }
 
+    public async Task<PipelineValidationResponse> ValidatePipelineAsync(PipelineGraph graph, CancellationToken ct = default)
+    {
+        using var req = CreateRequest(HttpMethod.Post, "/api/platform/pipelines/validate");
+        req.Content = JsonContent.Create(graph);
+        using var res = await http.SendAsync(req, ct);
+        res.EnsureSuccessStatusCode();
+        return await res.Content.ReadFromJsonAsync<PipelineValidationResponse>(ct)
+            ?? new PipelineValidationResponse(false, ["Empty validation response."], []);
+    }
+
     public async Task<NodePreview> PreviewNodeAsync(NodePreviewRequest payload, CancellationToken ct = default)
     {
         using var req = CreateRequest(HttpMethod.Post, "/api/platform/nodes/preview");
@@ -65,6 +82,16 @@ public sealed class PlatformApiClient(HttpClient http, IHttpContextAccessor http
         using var req = CreateRequest(HttpMethod.Post, $"/api/platform/pipelines/{pipelineId}/execute");
         req.Content = JsonContent.Create(new ExecutePipelineRequest(version));
         using var res = await http.SendAsync(req, ct);
+        res.EnsureSuccessStatusCode();
+        return await res.Content.ReadFromJsonAsync<PipelineRunDto>(ct);
+    }
+
+    public async Task<PipelineRunDto?> CancelExecutionAsync(Guid runId, CancellationToken ct = default)
+    {
+        using var req = CreateRequest(HttpMethod.Post, $"/api/platform/executions/{runId}/cancel");
+        using var res = await http.SendAsync(req, ct);
+        if (res.StatusCode == HttpStatusCode.NotFound)
+            return null;
         res.EnsureSuccessStatusCode();
         return await res.Content.ReadFromJsonAsync<PipelineRunDto>(ct);
     }

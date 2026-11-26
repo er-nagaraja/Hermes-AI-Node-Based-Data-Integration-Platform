@@ -1,5 +1,6 @@
 using Hermes.Nodes.Core;
 using Hermes.Nodes.Databricks;
+using Hermes.Observability;
 using Microsoft.Extensions.Configuration;
 using Temporalio.Activities;
 
@@ -13,6 +14,12 @@ public sealed class DestinationActivities(DatabricksDestinationNode node, IConfi
         ActivityExecutionContext.Current.Heartbeat("Loading dataset into Databricks");
         var root = configuration["DatasetStorage:RootPath"] ?? context.DatasetRootPath;
         var scopedContext = context with { DatasetRootPath = root };
-        return node.ExecuteAsync(scopedContext, ActivityExecutionContext.Current.CancellationToken);
+        return HermesTelemetry.TraceNodeAsync(
+            node.Type,
+            scopedContext.NodeId,
+            scopedContext.RunId,
+            scopedContext.WorkspaceId,
+            () => node.ExecuteAsync(scopedContext, ActivityExecutionContext.Current.CancellationToken),
+            r => r.RowsProcessed);
     }
 }

@@ -22,6 +22,7 @@ builder.Services.AddOidcAuthentication(options =>
     options.ProviderOptions.DefaultScopes.Add("pipeline:write");
     options.ProviderOptions.DefaultScopes.Add("pipeline:execute");
     options.ProviderOptions.DefaultScopes.Add("agent:chat");
+    options.ProviderOptions.DefaultScopes.Add("mcp:access");
 });
 
 builder.Services.AddHttpClient("Hermes.Gateway", client =>
