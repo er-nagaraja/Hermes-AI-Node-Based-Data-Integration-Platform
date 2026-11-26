@@ -11,11 +11,12 @@ builder.Services.AddHermesAuthorizationPolicies();
 
 builder.Services.AddPipelineModule(builder.Configuration);
 builder.Services.AddRealtimeModule(builder.Configuration);
-builder.Services.AddExecutionModule();
+builder.Services.AddExecutionModule(builder.Configuration);
 
 var app = builder.Build();
 
 await PipelineModuleExtensions.InitializePipelineDbAsync(app.Services);
+await ExecutionModuleExtensions.InitializeExecutionDbAsync(app.Services);
 
 app.UseAuthentication();
 app.UseAuthorization();

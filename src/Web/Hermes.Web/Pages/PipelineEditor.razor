@@ -1,23 +1,25 @@
 @page "/pipelines"
 @attribute [Authorize]
 @implements IDisposable
+@using System.Net.Http.Headers
 @inject HttpClient Http
 @inject ISnackbar Snackbar
 
 <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="mt-4">
     <MudPaper Class="pa-3 mb-3">
         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
-            <MudSelect T="Guid?" Label="Saved Pipelines" Value="_selectedPipelineId" ValueChanged="LoadPipelineAsync" Style="min-width:260px;">
+            <MudSelect T="Guid?" Label="Saved Pipelines" Value="_selectedPipelineId" ValueChanged="LoadPipelineAsync" Style="min-width:250px;">
                 @foreach (var p in _pipelines)
                 {
                     <MudSelectItem T="Guid?" Value="@p.Id">@p.Name (v@(p.LatestVersion))</MudSelectItem>
                 }
             </MudSelect>
-            <MudTextField @bind-Value="_pipelineName" Label="Pipeline Name" Style="min-width:240px;" />
+            <MudTextField @bind-Value="_pipelineName" Label="Pipeline Name" Style="min-width:220px;" />
             <MudChip T="string" Color="Color.Info" Variant="Variant.Outlined">v@(_currentVersion)</MudChip>
             <MudButton Variant="Variant.Outlined" OnClick="NewPipeline">New</MudButton>
             <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="ValidateCurrentAsync">Validate</MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SavePipelineAsync">Save Version</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Success" Disabled="@(_selectedPipelineId is null)" OnClick="ExecutePipelineAsync">Run Pipeline</MudButton>
             <MudButton Variant="Variant.Text" Href="/">Home</MudButton>
         </MudStack>
     </MudPaper>
@@ -67,6 +69,24 @@
                     <MudText Typo="Typo.subtitle1" Class="mb-1">@_selectedNode.Definition.DisplayName</MudText>
                     <MudText Typo="Typo.caption" Class="mb-3 d-block">Type: @_selectedNode.Definition.Type | ID: @_selectedNode.NodeId</MudText>
 
+                    @if (_selectedNode.Definition.Type == "source.sqlite")
+                    {
+                        <MudPaper Outlined="true" Class="pa-2 mb-3">
+                            <MudText Typo="Typo.subtitle2" Class="mb-1">Upload SQLite Snapshot (.db)</MudText>
+                            <InputFile OnChange="UploadSqliteAsync" accept=".db,.sqlite,.sqlite3" />
+                            @if (_uploadedDatasets.Count > 0)
+                            {
+                                <MudText Typo="Typo.caption" Class="mt-2 d-block">Uploaded Snapshots (click to select):</MudText>
+                                @foreach (var ds in _uploadedDatasets.Take(5))
+                                {
+                                    <MudChip T="string" Size="MudBlazor.Size.Small" OnClick="() => ApplySnapshotToSelectedNode(ds)" Class="mt-1">
+                                        @ds.FileName (@string.Join(",", ds.Tables))
+                                    </MudChip>
+                                }
+                            }
+                        </MudPaper>
+                    }
+
                     @foreach (var field in _selectedNode.Definition.UiSchema)
                     {
                         @if (field.FieldType == "select" && field.Options is not null)
@@ -115,9 +135,17 @@
                         }
                     }
 
-                    <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="RemoveSelectedNode" Class="mt-2">
-                        Remove Node
-                    </MudButton>
+                    <MudStack Row="true" Spacing="2" Class="mt-2">
+                        @if (_selectedNode.Definition.Capabilities.Contains("preview"))
+                        {
+                            <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="PreviewSelectedNodeAsync">
+                                Preview
+                            </MudButton>
+                        }
+                        <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="RemoveSelectedNode">
+                            Remove
+                        </MudButton>
+                    </MudStack>
                 }
 
                 @if (_validationResult is not null)
@@ -142,18 +170,94 @@
             </MudPaper>
         </MudItem>
     </MudGrid>
+
+    @if (_previewResult is not null)
+    {
+        <MudPaper Class="pa-4 mt-3">
+            <MudText Typo="Typo.h6" Class="mb-2">Node Preview (@_previewResult.SampleRows.Count rows)</MudText>
+            <MudSimpleTable Dense="true" Bordered="true" Striped="true">
+                <thead>
+                    <tr>
+                        @foreach (var col in _previewResult.Schema)
+                        {
+                            <th>@col.Name <small>(@col.DataType)</small></th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in _previewResult.SampleRows)
+                    {
+                        <tr>
+                            @foreach (var col in _previewResult.Schema)
+                            {
+                                <td>@(row.TryGetValue(col.Name, out var val) ? val?.ToString() : "")</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        </MudPaper>
+    }
+
+    @if (_activeRun is not null)
+    {
+        <MudPaper Class="pa-4 mt-3">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
+                <MudText Typo="Typo.h6">
+                    Execution Run <code>@_activeRun.RunId</code> — Status: <b>@_activeRun.Status</b>
+                </MudText>
+                <MudStack Row="true" Spacing="2">
+                    <MudButton Variant="Variant.Outlined" OnClick="RefreshRunStatusAsync">Refresh Status</MudButton>
+                    @if (_activeRun.Status == "Running")
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="CancelRunAsync">Cancel</MudButton>
+                    }
+                </MudStack>
+            </MudStack>
+
+            @if (_activeRun.Nodes.Count > 0)
+            {
+                <MudSimpleTable Dense="true" Bordered="true">
+                    <thead>
+                        <tr>
+                            <th>Node ID</th>
+                            <th>Type</th>
+                            <th>Status</th>
+                            <th>Rows</th>
+                            <th>Summary / Error</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var n in _activeRun.Nodes)
+                        {
+                            <tr>
+                                <td>@n.NodeId</td>
+                                <td>@n.NodeType</td>
+                                <td>@n.Status</td>
+                                <td>@n.RowsProcessed</td>
+                                <td>@(n.ErrorMessage ?? n.Summary)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            }
+        </MudPaper>
+    }
 </MudContainer>
 
 @code {
     private BlazorDiagram Diagram { get; set; } = null!;
     private List<NodeDefinition> _nodeCatalog = [];
     private List<PipelineSummaryDto> _pipelines = [];
+    private List<UploadedDatasetDto> _uploadedDatasets = [];
     private Guid? _selectedPipelineId;
     private Guid _workspaceId = Guid.Empty;
     private string _pipelineName = "New Pipeline";
     private int _currentVersion = 0;
     private HermesNodeModel? _selectedNode;
     private PipelineValidationResponse? _validationResult;
+    private NodePreview? _previewResult;
+    private PipelineRunDto? _activeRun;
     private int _nodeCounter;
 
     protected override async Task OnInitializedAsync()
@@ -169,6 +273,7 @@
         {
             _nodeCatalog = await Http.GetFromJsonAsync<List<NodeDefinition>>("/api/platform/nodes") ?? [];
             _pipelines = await Http.GetFromJsonAsync<List<PipelineSummaryDto>>("/api/platform/pipelines") ?? [];
+            _uploadedDatasets = await Http.GetFromJsonAsync<List<UploadedDatasetDto>>("/api/platform/datasets/sqlite") ?? [];
 
             if (_pipelines.Count > 0)
             {
@@ -207,6 +312,7 @@
         _pipelineName = dto.Name;
         _currentVersion = dto.Version;
         _validationResult = new PipelineValidationResponse(dto.IsValid, dto.ValidationErrors, []);
+        _previewResult = null;
 
         RenderGraph(dto.Graph);
     }
@@ -247,6 +353,7 @@
         _currentVersion = 0;
         _selectedNode = null;
         _validationResult = null;
+        _previewResult = null;
         Diagram.Links.Clear();
         Diagram.Nodes.Clear();
     }
@@ -265,6 +372,90 @@
         if (_selectedNode is null) return;
         Diagram.Nodes.Remove(_selectedNode);
         _selectedNode = null;
+    }
+
+    private async Task UploadSqliteAsync(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        using var content = new MultipartFormDataContent();
+        await using var stream = file.OpenReadStream(maxAllowedSize: 50 * 1024 * 1024);
+        using var fileContent = new StreamContent(stream);
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        content.Add(fileContent, "file", file.Name);
+
+        var response = await Http.PostAsync("/api/platform/datasets/sqlite", content);
+        if (!response.IsSuccessStatusCode)
+        {
+            Snackbar.Add($"SQLite upload failed: {await response.Content.ReadAsStringAsync()}", Severity.Error);
+            return;
+        }
+
+        var uploaded = await response.Content.ReadFromJsonAsync<UploadedDatasetDto>();
+        if (uploaded is not null)
+        {
+            _uploadedDatasets.Insert(0, uploaded);
+            ApplySnapshotToSelectedNode(uploaded);
+            Snackbar.Add($"Uploaded {uploaded.FileName} ({uploaded.Tables.Count} tables)", Severity.Success);
+        }
+    }
+
+    private void ApplySnapshotToSelectedNode(UploadedDatasetDto ds)
+    {
+        if (_selectedNode?.Definition.Type == "source.sqlite")
+        {
+            _selectedNode.Configuration["snapshotPath"] = ds.StorageRef;
+            if (ds.Tables.Count > 0)
+                _selectedNode.Configuration["tableOrQuery"] = ds.Tables[0];
+        }
+    }
+
+    private async Task PreviewSelectedNodeAsync()
+    {
+        if (_selectedNode is null) return;
+
+        var request = new NodePreviewRequest(
+            _selectedNode.Definition.Type,
+            new Dictionary<string, object?>(_selectedNode.Configuration),
+            UpstreamGraph: BuildGraphFromCanvas(),
+            TargetNodeId: _selectedNode.NodeId);
+
+        var response = await Http.PostAsJsonAsync("/api/platform/nodes/preview", request);
+        if (!response.IsSuccessStatusCode)
+        {
+            Snackbar.Add($"Preview failed: {await response.Content.ReadAsStringAsync()}", Severity.Error);
+            return;
+        }
+
+        _previewResult = await response.Content.ReadFromJsonAsync<NodePreview>();
+    }
+
+    private async Task ExecutePipelineAsync()
+    {
+        if (_selectedPipelineId is null) return;
+
+        var response = await Http.PostAsJsonAsync($"/api/platform/pipelines/{_selectedPipelineId}/execute", new ExecutePipelineRequest(_currentVersion));
+        if (!response.IsSuccessStatusCode)
+        {
+            Snackbar.Add($"Execution failed: {await response.Content.ReadAsStringAsync()}", Severity.Error);
+            return;
+        }
+
+        _activeRun = await response.Content.ReadFromJsonAsync<PipelineRunDto>();
+        Snackbar.Add($"Started Temporal run {_activeRun?.RunId}", Severity.Info);
+    }
+
+    private async Task RefreshRunStatusAsync()
+    {
+        if (_activeRun is null) return;
+        _activeRun = await Http.GetFromJsonAsync<PipelineRunDto>($"/api/platform/executions/{_activeRun.RunId}");
+    }
+
+    private async Task CancelRunAsync()
+    {
+        if (_activeRun is null) return;
+        var response = await Http.PostAsync($"/api/platform/executions/{_activeRun.RunId}/cancel", null);
+        if (response.IsSuccessStatusCode)
+            _activeRun = await response.Content.ReadFromJsonAsync<PipelineRunDto>();
     }
 
     private PipelineGraph BuildGraphFromCanvas()

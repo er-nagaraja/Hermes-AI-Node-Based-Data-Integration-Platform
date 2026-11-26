@@ -9,5 +9,9 @@
     <ProjectReference Include="..\..\BuildingBlocks\Contracts\Hermes.Contracts.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\Messaging\Hermes.Messaging.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\Security\Hermes.Security.csproj" />
+    <ProjectReference Include="..\..\Nodes\Core\Hermes.Nodes.Core.csproj" />
+    <ProjectReference Include="..\..\Nodes\SQLite\Hermes.Nodes.SQLite.csproj" />
+    <ProjectReference Include="..\..\Nodes\BusinessLogic\Hermes.Nodes.BusinessLogic.csproj" />
+    <ProjectReference Include="..\..\Workers\PipelineWorker\Hermes.Workers.Pipeline.csproj" />
   </ItemGroup>
 </Project>

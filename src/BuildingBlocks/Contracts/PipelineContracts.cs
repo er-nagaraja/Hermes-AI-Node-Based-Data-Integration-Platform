@@ -120,3 +120,64 @@ public sealed record CreateConnectionReferenceRequest(
     string Kind,
     string SecretRef,
     Dictionary<string, string>? Metadata);
+
+public sealed record ExecutePipelineRequest(
+    int? Version = null,
+    Dictionary<string, object?>? RunParameters = null);
+
+public sealed record NodeExecutionDto(
+    string NodeId,
+    string NodeType,
+    string Status,
+    long RowsProcessed,
+    string? OutputDatasetRef,
+    string? Summary,
+    DateTimeOffset? StartedAtUtc,
+    DateTimeOffset? CompletedAtUtc,
+    string? ErrorMessage);
+
+public sealed record PipelineRunDto(
+    Guid RunId,
+    Guid PipelineId,
+    int PipelineVersion,
+    Guid WorkspaceId,
+    string Status,
+    string TemporalWorkflowId,
+    string? TemporalRunId,
+    string RequestedBy,
+    DateTimeOffset StartedAtUtc,
+    DateTimeOffset? CompletedAtUtc,
+    string? ErrorMessage,
+    IReadOnlyList<NodeExecutionDto> Nodes);
+
+public sealed record PipelineExecutionResult(
+    Guid RunId,
+    string Status,
+    IReadOnlyList<NodeExecutionDto> Nodes);
+
+public sealed record ColumnSchema(string Name, string DataType, bool Nullable = true);
+
+public sealed record NodePreview(
+    IReadOnlyList<ColumnSchema> Schema,
+    IReadOnlyList<IReadOnlyDictionary<string, object?>> SampleRows);
+
+public sealed record NodePreviewRequest(
+    string NodeType,
+    Dictionary<string, object?> Configuration,
+    string? InputDatasetRef = null,
+    PipelineGraph? UpstreamGraph = null,
+    string? TargetNodeId = null);
+
+public sealed record UploadedDatasetDto(
+    Guid DatasetId,
+    Guid WorkspaceId,
+    string FileName,
+    string StorageRef,
+    long SizeBytes,
+    IReadOnlyList<string> Tables,
+    DateTimeOffset UploadedAtUtc);
+
+public interface IPipelineSnapshotProvider
+{
+    Task<PipelineVersionDto?> GetVersionAsync(Guid pipelineId, Guid workspaceId, int? version, CancellationToken ct = default);
+}

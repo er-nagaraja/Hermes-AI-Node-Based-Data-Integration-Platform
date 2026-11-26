@@ -5,5 +5,13 @@
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\Contracts\Hermes.Contracts.csproj" />
     <ProjectReference Include="..\..\Nodes\Core\Hermes.Nodes.Core.csproj" />
+    <ProjectReference Include="..\..\Nodes\Start\Hermes.Nodes.Start.csproj" />
+    <ProjectReference Include="..\..\Nodes\SQLite\Hermes.Nodes.SQLite.csproj" />
+    <ProjectReference Include="..\..\Nodes\BusinessLogic\Hermes.Nodes.BusinessLogic.csproj" />
+    <ProjectReference Include="..\..\Nodes\Databricks\Hermes.Nodes.Databricks.csproj" />
+    <ProjectReference Include="..\..\Nodes\End\Hermes.Nodes.End.csproj" />
+    <ProjectReference Include="..\SourceWorker\Hermes.Workers.Source.csproj" />
+    <ProjectReference Include="..\TransformationWorker\Hermes.Workers.Transformation.csproj" />
+    <ProjectReference Include="..\DestinationWorker\Hermes.Workers.Destination.csproj" />
   </ItemGroup>
 </Project>

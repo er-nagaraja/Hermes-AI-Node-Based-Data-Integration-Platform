@@ -18,12 +18,6 @@ public sealed record ValidationResult(bool IsValid, IReadOnlyList<string> Errors
     public static ValidationResult Failure(params string[] errors) => new(false, errors);
 }
 
-public sealed record ColumnSchema(string Name, string DataType, bool Nullable = true);
-
-public sealed record NodePreview(
-    IReadOnlyList<ColumnSchema> Schema,
-    IReadOnlyList<IReadOnlyDictionary<string, object?>> SampleRows);
-
 public sealed record NodeResult(
     bool Succeeded,
     long RowsProcessed,

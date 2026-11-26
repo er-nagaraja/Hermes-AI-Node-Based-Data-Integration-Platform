@@ -36,6 +36,7 @@ public static class PipelineModuleExtensions
         services.AddSingleton<IWorkflowNode, DatabricksDestinationNode>();
         services.AddSingleton<IWorkflowNode, ActionEndNode>();
         services.AddSingleton<PipelineGraphValidator>();
+        services.AddScoped<IPipelineSnapshotProvider, PipelineSnapshotProvider>();
 
         return services;
     }
@@ -377,7 +378,7 @@ public static class PipelineModuleExtensions
         return endpoints;
     }
 
-    private static PipelineVersionDto ToVersionDto(PipelineEntity pipeline, PipelineVersionEntity version)
+    internal static PipelineVersionDto ToVersionDto(PipelineEntity pipeline, PipelineVersionEntity version)
     {
         var graph = JsonSerializer.Deserialize<PipelineGraph>(version.GraphJson, JsonOptions)!;
         var errors = JsonSerializer.Deserialize<List<string>>(version.ValidationErrorsJson, JsonOptions) ?? [];
@@ -391,6 +392,26 @@ public static class PipelineModuleExtensions
             errors,
             graph,
             version.CreatedAtUtc);
+    }
+
+    private sealed class PipelineSnapshotProvider(PipelineDbContext db) : IPipelineSnapshotProvider
+    {
+        public async Task<PipelineVersionDto?> GetVersionAsync(Guid pipelineId, Guid workspaceId, int? version, CancellationToken ct = default)
+        {
+            var pipeline = await db.Pipelines
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.Id == pipelineId && p.WorkspaceId == workspaceId, ct);
+
+            if (pipeline is null)
+                return null;
+
+            var targetVersion = version ?? pipeline.LatestVersion;
+            var versionEntity = await db.PipelineVersions
+                .AsNoTracking()
+                .FirstOrDefaultAsync(v => v.PipelineId == pipelineId && v.WorkspaceId == workspaceId && v.Version == targetVersion, ct);
+
+            return versionEntity is null ? null : ToVersionDto(pipeline, versionEntity);
+        }
     }
 
     public static PipelineGraph BuildStarterGraph(Guid pipelineId, Guid workspaceId) =>
