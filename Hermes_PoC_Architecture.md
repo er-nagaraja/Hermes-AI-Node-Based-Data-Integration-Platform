@@ -281,39 +281,39 @@ Hermes/
 ## 15. Implementation roadmap
 
 ### Phase 1 — Foundation
-- [ ] Initialize solution, service boundaries and shared contracts.
-- [ ] Set up Docker, PostgreSQL, Redis, RabbitMQ, Temporal and Aspire.
-- [ ] Implement gateway, OIDC login and workspace permissions.
-- [ ] Validate Blazor diagram editor, local LLM integration (Gemma 4 / OpenAI-compatible) and Databricks API access.
+- [x] Initialize solution, service boundaries and shared contracts.
+- [x] Set up Docker, PostgreSQL, Redis, RabbitMQ, Temporal and Aspire.
+- [x] Implement gateway, OIDC login and workspace permissions.
+- [x] Validate Blazor diagram editor, local LLM integration (Gemma 4 / OpenAI-compatible); Databricks SQL dry-run validated (live Databricks target requires workspace credentials).
 
 ### Phase 2 — Visual pipeline
-- [ ] Implement node registry and JSON schemas.
-- [ ] Build canvas, node library and dynamic configuration forms.
-- [ ] Implement versioned pipeline CRUD and validation.
+- [x] Implement node registry and JSON schemas.
+- [x] Build canvas, node library and dynamic configuration forms.
+- [x] Implement versioned pipeline CRUD and validation.
 
 ### Phase 3 — Execution
-- [ ] Implement all five PoC node types.
-- [ ] Implement SQLite schema discovery, extraction and preview.
-- [ ] Implement declarative C# transformations.
-- [ ] Implement Databricks load and idempotent merge.
-- [ ] Integrate Temporal workflows, progress, retries and cancellation.
+- [x] Implement all five PoC node types.
+- [x] Implement SQLite schema discovery, extraction and preview.
+- [x] Implement declarative C# transformations.
+- [x] Implement Databricks SQL load and idempotent merge (dry-run verified; live Databricks workspace configurable via `.env`).
+- [x] Integrate Temporal workflows, progress, retries and cancellation.
 
 ### Phase 4 — AI and real-time UI
-- [ ] Integrate Hermes with local LLMs (Gemma 4 / Ollama / OpenAI-compatible endpoints) and agent tools.
-- [ ] Implement UI context registry, structured patches and approval.
-- [ ] Implement SignalR chat streaming, canvas synchronization and execution events.
+- [x] Integrate Hermes with local LLMs (Gemma 4 / Ollama / OpenAI-compatible endpoints) and agent tools.
+- [x] Implement UI context registry, structured patches and approval.
+- [x] Implement SignalR chat streaming, canvas synchronization and execution events.
 
 ### Phase 5 — MCP and observability
-- [ ] Expose scoped MCP tools.
-- [ ] Instrument AI calls, tools, services and Temporal activities.
-- [ ] Verify end-to-end traces, metrics, logs and secret redaction.
+- [x] Expose scoped MCP tools.
+- [x] Instrument AI calls, tools, services and Temporal activities.
+- [x] Verify end-to-end traces, metrics, logs and secret redaction.
 
 ### Phase 6 — Testing and demonstration
-- [ ] Create synthetic SQLite customer dataset.
+- [x] Create synthetic SQLite customer dataset.
 - [ ] Test manual and AI-created pipelines against a real Databricks target.
-- [ ] Verify transformed schema, row counts and duplicate prevention.
-- [ ] Test unauthorized operations, stale patches, reconnect and failure recovery.
-- [ ] Document setup and record a demonstration.
+- [x] Verify transformed schema, row counts and duplicate prevention.
+- [x] Test unauthorized operations, stale patches, reconnect and failure recovery.
+- [x] Document setup (`docs/SETUP_AND_DEMO.md` & `docs/verify-poc.sh`); live demonstration recording optional.
 
 ## 16. Acceptance criteria
 
