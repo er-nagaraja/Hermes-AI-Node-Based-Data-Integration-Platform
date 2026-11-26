@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Hermes.Contracts;
 using Hermes.Execution.Data;
+using Hermes.Messaging;
 using Hermes.Nodes.BusinessLogic;
 using Hermes.Nodes.Core;
 using Hermes.Nodes.SQLite;
@@ -291,6 +292,8 @@ public static class ExecutionModuleExtensions
             IWorkspaceContextAccessor workspace,
             ExecutionDbContext db,
             TemporalClientAccessor temporalAccessor,
+            IRealtimeEventPublisher realtime,
+            IEventBus eventBus,
             CancellationToken ct) =>
         {
             if (workspace.Current is null)
@@ -304,7 +307,7 @@ public static class ExecutionModuleExtensions
                 .ToListAsync(ct);
 
             foreach (var run in runs.Where(r => r.Status == "Running"))
-                await SyncRunFromTemporalAsync(run, db, temporalAccessor, ct);
+                await SyncRunFromTemporalAsync(run, db, temporalAccessor, realtime, eventBus, ct);
 
             var runIds = runs.Select(r => r.Id).ToList();
             var nodesByRun = (await db.NodeExecutions
@@ -322,6 +325,8 @@ public static class ExecutionModuleExtensions
             IWorkspaceContextAccessor workspace,
             ExecutionDbContext db,
             TemporalClientAccessor temporalAccessor,
+            IRealtimeEventPublisher realtime,
+            IEventBus eventBus,
             CancellationToken ct) =>
         {
             if (workspace.Current is null)
@@ -335,7 +340,7 @@ public static class ExecutionModuleExtensions
                 return Results.NotFound();
 
             if (run.Status == "Running")
-                await SyncRunFromTemporalAsync(run, db, temporalAccessor, ct);
+                await SyncRunFromTemporalAsync(run, db, temporalAccessor, realtime, eventBus, ct);
 
             var nodes = await db.NodeExecutions
                 .Where(n => n.RunId == runId && n.WorkspaceId == workspaceId)
@@ -384,6 +389,8 @@ public static class ExecutionModuleExtensions
         PipelineRunEntity run,
         ExecutionDbContext db,
         TemporalClientAccessor temporalAccessor,
+        IRealtimeEventPublisher realtime,
+        IEventBus eventBus,
         CancellationToken ct)
     {
         try
@@ -424,9 +431,16 @@ public static class ExecutionModuleExtensions
                         CompletedAtUtc = nodeResult.CompletedAtUtc,
                         ErrorMessage = nodeResult.ErrorMessage
                     });
+
+                    var evtType = nodeResult.Status == "Completed"
+                        ? PlatformEvents.NodeExecutionCompleted
+                        : PlatformEvents.NodeExecutionFailed;
+                    await realtime.PublishToWorkspaceAsync(run.WorkspaceId, evtType, nodeResult, ct);
                 }
 
                 await db.SaveChangesAsync(ct);
+                await realtime.PublishToWorkspaceAsync(run.WorkspaceId, PlatformEvents.PipelineExecutionCompleted, ToRunDto(run, result.Nodes), ct);
+                await eventBus.PublishAsync(new EventEnvelope<object>(Guid.NewGuid(), run.Id, run.WorkspaceId, PlatformEvents.PipelineExecutionCompleted, DateTimeOffset.UtcNow, new { run.Id, run.PipelineId, run.Status }), ct);
                 return;
             }
 

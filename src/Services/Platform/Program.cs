@@ -1,4 +1,5 @@
 using Hermes.Execution;
+using Hermes.Messaging;
 using Hermes.Pipeline;
 using Hermes.Realtime;
 using Hermes.Security;
@@ -8,6 +9,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
 builder.Services.AddHermesJwtAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddHermesAuthorizationPolicies();
+builder.Services.AddHermesMessaging();
 
 builder.Services.AddPipelineModule(builder.Configuration);
 builder.Services.AddRealtimeModule(builder.Configuration);

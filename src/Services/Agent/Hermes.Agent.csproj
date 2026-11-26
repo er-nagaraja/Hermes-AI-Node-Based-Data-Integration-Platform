@@ -10,6 +10,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\aspire\Hermes.ServiceDefaults\Hermes.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Contracts\Hermes.Contracts.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Messaging\Hermes.Messaging.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\Observability\Hermes.Observability.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\Security\Hermes.Security.csproj" />
     <ProjectReference Include="..\MCP\Hermes.Mcp.csproj" />

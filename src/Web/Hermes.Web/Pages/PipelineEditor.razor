@@ -1,9 +1,13 @@
 @page "/pipelines"
 @attribute [Authorize]
-@implements IDisposable
+@implements IAsyncDisposable
 @using System.Net.Http.Headers
+@using System.Text.Json
+@using Microsoft.AspNetCore.SignalR.Client
 @inject HttpClient Http
 @inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@inject IAccessTokenProvider TokenProvider
 
 <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="mt-4">
     <MudPaper Class="pa-3 mb-3">
@@ -16,6 +20,9 @@
             </MudSelect>
             <MudTextField @bind-Value="_pipelineName" Label="Pipeline Name" Style="min-width:220px;" />
             <MudChip T="string" Color="Color.Info" Variant="Variant.Outlined">v@(_currentVersion)</MudChip>
+            <MudChip T="string" Color="@(_signalRConnected ? Color.Success : Color.Default)" Variant="Variant.Outlined">
+                @(_signalRConnected ? "Live Sync" : "Offline")
+            </MudChip>
             <MudButton Variant="Variant.Outlined" OnClick="NewPipeline">New</MudButton>
             <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="ValidateCurrentAsync">Validate</MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SavePipelineAsync">Save Version</MudButton>
@@ -46,7 +53,7 @@
         </MudItem>
 
         <!-- Center: Blazor.Diagrams Canvas -->
-        <MudItem xs="12" md="6">
+        <MudItem xs="12" md="5">
             <MudPaper Style="height: 620px; position: relative; overflow: hidden; border: 1px solid #cbd5e1;">
                 <CascadingValue Value="Diagram" IsFixed="true">
                     <DiagramCanvas />
@@ -54,119 +61,193 @@
             </MudPaper>
         </MudItem>
 
-        <!-- Right: Dynamic Node Configuration Form -->
-        <MudItem xs="12" md="3">
+        <!-- Right: Node Configuration & Hermes AI Chat -->
+        <MudItem xs="12" md="4">
             <MudPaper Class="pa-3" Style="height: 620px; overflow-y: auto;">
-                <MudText Typo="Typo.h6" Class="mb-2">Node Configuration</MudText>
-                @if (_selectedNode is null)
-                {
-                    <MudText Typo="Typo.body2" Color="Color.Secondary">
-                        Select a node on the canvas to configure its properties.
-                    </MudText>
-                }
-                else
-                {
-                    <MudText Typo="Typo.subtitle1" Class="mb-1">@_selectedNode.Definition.DisplayName</MudText>
-                    <MudText Typo="Typo.caption" Class="mb-3 d-block">Type: @_selectedNode.Definition.Type | ID: @_selectedNode.NodeId</MudText>
-
-                    @if (_selectedNode.Definition.Type == "source.sqlite")
-                    {
-                        <MudPaper Outlined="true" Class="pa-2 mb-3">
-                            <MudText Typo="Typo.subtitle2" Class="mb-1">Upload SQLite Snapshot (.db)</MudText>
-                            <InputFile OnChange="UploadSqliteAsync" accept=".db,.sqlite,.sqlite3" />
-                            @if (_uploadedDatasets.Count > 0)
+                <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true">
+                    <MudTabPanel Text="Config">
+                        <div class="pt-3">
+                            @if (_selectedNode is null)
                             {
-                                <MudText Typo="Typo.caption" Class="mt-2 d-block">Uploaded Snapshots (click to select):</MudText>
-                                @foreach (var ds in _uploadedDatasets.Take(5))
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                    Select a node on the canvas to configure its properties.
+                                </MudText>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.subtitle1" Class="mb-1">@_selectedNode.Definition.DisplayName</MudText>
+                                <MudText Typo="Typo.caption" Class="mb-3 d-block">Type: @_selectedNode.Definition.Type | ID: @_selectedNode.NodeId</MudText>
+
+                                @if (_selectedNode.Definition.Type == "source.sqlite")
                                 {
-                                    <MudChip T="string" Size="MudBlazor.Size.Small" OnClick="() => ApplySnapshotToSelectedNode(ds)" Class="mt-1">
-                                        @ds.FileName (@string.Join(",", ds.Tables))
-                                    </MudChip>
+                                    <MudPaper Outlined="true" Class="pa-2 mb-3">
+                                        <MudText Typo="Typo.subtitle2" Class="mb-1">Upload SQLite Snapshot (.db)</MudText>
+                                        <InputFile OnChange="UploadSqliteAsync" accept=".db,.sqlite,.sqlite3" />
+                                        @if (_uploadedDatasets.Count > 0)
+                                        {
+                                            <MudText Typo="Typo.caption" Class="mt-2 d-block">Uploaded Snapshots (click to select):</MudText>
+                                            @foreach (var ds in _uploadedDatasets.Take(5))
+                                            {
+                                                <MudChip T="string" Size="MudBlazor.Size.Small" OnClick="() => ApplySnapshotToSelectedNode(ds)" Class="mt-1">
+                                                    @ds.FileName (@string.Join(",", ds.Tables))
+                                                </MudChip>
+                                            }
+                                        }
+                                    </MudPaper>
+                                }
+
+                                @foreach (var field in _selectedNode.Definition.UiSchema)
+                                {
+                                    @if (field.FieldType == "select" && field.Options is not null)
+                                    {
+                                        <MudSelect T="string"
+                                                   Label="@field.Label"
+                                                   HelperText="@field.Description"
+                                                   Required="@field.Required"
+                                                   Value="@GetConfigString(field.Key, field.DefaultValue)"
+                                                   ValueChanged="v => SetConfigValue(field.Key, v)"
+                                                   Class="mb-3">
+                                            @foreach (var opt in field.Options)
+                                            {
+                                                <MudSelectItem T="string" Value="@opt">@opt</MudSelectItem>
+                                            }
+                                        </MudSelect>
+                                    }
+                                    else if (field.FieldType == "checkbox")
+                                    {
+                                        <MudCheckBox T="bool"
+                                                     Label="@field.Label"
+                                                     Value="@GetConfigBool(field.Key)"
+                                                     ValueChanged="v => SetConfigValue(field.Key, v)"
+                                                     Class="mb-2" />
+                                    }
+                                    else if (field.FieldType == "textarea")
+                                    {
+                                        <MudTextField T="string"
+                                                      Label="@field.Label"
+                                                      HelperText="@field.Description"
+                                                      Required="@field.Required"
+                                                      Lines="4"
+                                                      Value="@GetConfigString(field.Key, field.DefaultValue)"
+                                                      ValueChanged="v => SetConfigValue(field.Key, v)"
+                                                      Class="mb-3" />
+                                    }
+                                    else
+                                    {
+                                        <MudTextField T="string"
+                                                      Label="@field.Label"
+                                                      HelperText="@field.Description"
+                                                      Required="@field.Required"
+                                                      Value="@GetConfigString(field.Key, field.DefaultValue)"
+                                                      ValueChanged="v => SetConfigValue(field.Key, v)"
+                                                      Class="mb-3" />
+                                    }
+                                }
+
+                                <MudStack Row="true" Spacing="2" Class="mt-2">
+                                    @if (_selectedNode.Definition.Capabilities.Contains("preview"))
+                                    {
+                                        <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="PreviewSelectedNodeAsync">
+                                            Preview
+                                        </MudButton>
+                                    }
+                                    <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="RemoveSelectedNode">
+                                        Remove
+                                    </MudButton>
+                                </MudStack>
+                            }
+
+                            @if (_validationResult is not null)
+                            {
+                                <MudDivider Class="my-4" />
+                                @if (_validationResult.IsValid)
+                                {
+                                    <MudAlert Severity="Severity.Success">
+                                        Valid DAG: @string.Join(" → ", _validationResult.TopologicalOrder)
+                                    </MudAlert>
+                                }
+                                else
+                                {
+                                    <MudAlert Severity="Severity.Error">
+                                        @foreach (var err in _validationResult.Errors)
+                                        {
+                                            <div>@err</div>
+                                        }
+                                    </MudAlert>
                                 }
                             }
-                        </MudPaper>
-                    }
+                        </div>
+                    </MudTabPanel>
 
-                    @foreach (var field in _selectedNode.Definition.UiSchema)
-                    {
-                        @if (field.FieldType == "select" && field.Options is not null)
-                        {
-                            <MudSelect T="string"
-                                       Label="@field.Label"
-                                       HelperText="@field.Description"
-                                       Required="@field.Required"
-                                       Value="@GetConfigString(field.Key, field.DefaultValue)"
-                                       ValueChanged="v => SetConfigValue(field.Key, v)"
-                                       Class="mb-3">
-                                @foreach (var opt in field.Options)
+                    <MudTabPanel Text="Hermes AI">
+                        <div class="pt-3">
+                            <MudText Typo="Typo.subtitle2" Class="mb-2">Ask Hermes (Gemma 4)</MudText>
+                            <MudPaper Outlined="true" Class="pa-2 mb-3" Style="max-height: 240px; overflow-y: auto;">
+                                @if (_chatMessages.Count == 0)
                                 {
-                                    <MudSelectItem T="string" Value="@opt">@opt</MudSelectItem>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                        Ask Hermes to inspect your pipeline, suggest transformations, or propose a versioned patch.
+                                    </MudText>
                                 }
-                            </MudSelect>
-                        }
-                        else if (field.FieldType == "checkbox")
-                        {
-                            <MudCheckBox T="bool"
-                                         Label="@field.Label"
-                                         Value="@GetConfigBool(field.Key)"
-                                         ValueChanged="v => SetConfigValue(field.Key, v)"
-                                         Class="mb-2" />
-                        }
-                        else if (field.FieldType == "textarea")
-                        {
-                            <MudTextField T="string"
-                                          Label="@field.Label"
-                                          HelperText="@field.Description"
-                                          Required="@field.Required"
-                                          Lines="4"
-                                          Value="@GetConfigString(field.Key, field.DefaultValue)"
-                                          ValueChanged="v => SetConfigValue(field.Key, v)"
-                                          Class="mb-3" />
-                        }
-                        else
-                        {
-                            <MudTextField T="string"
-                                          Label="@field.Label"
-                                          HelperText="@field.Description"
-                                          Required="@field.Required"
-                                          Value="@GetConfigString(field.Key, field.DefaultValue)"
-                                          ValueChanged="v => SetConfigValue(field.Key, v)"
-                                          Class="mb-3" />
-                        }
-                    }
+                                @foreach (var msg in _chatMessages)
+                                {
+                                    <div class="mb-2">
+                                        <MudText Typo="Typo.caption" Color="@(msg.Role == "user" ? Color.Primary : Color.Secondary)">
+                                            <b>@(msg.Role == "user" ? "You" : "Hermes"):</b>
+                                        </MudText>
+                                        <MudText Typo="Typo.body2" Style="white-space: pre-wrap;">@msg.Content</MudText>
+                                    </div>
+                                }
+                            </MudPaper>
 
-                    <MudStack Row="true" Spacing="2" Class="mt-2">
-                        @if (_selectedNode.Definition.Capabilities.Contains("preview"))
-                        {
-                            <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="PreviewSelectedNodeAsync">
-                                Preview
-                            </MudButton>
-                        }
-                        <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="RemoveSelectedNode">
-                            Remove
-                        </MudButton>
-                    </MudStack>
-                }
+                            <MudStack Row="true" Spacing="1" Class="mb-3">
+                                <MudTextField @bind-Value="_chatPrompt"
+                                              Label="Message Hermes"
+                                              Placeholder="e.g. Inspect this pipeline or update transform-1 rules"
+                                              Disabled="_chatBusy"
+                                              FullWidth="true" />
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Primary"
+                                           Disabled="_chatBusy || string.IsNullOrWhiteSpace(_chatPrompt)"
+                                           OnClick="SendChatAsync">
+                                    @(_chatBusy ? "..." : "Send")
+                                </MudButton>
+                            </MudStack>
 
-                @if (_validationResult is not null)
-                {
-                    <MudDivider Class="my-4" />
-                    @if (_validationResult.IsValid)
-                    {
-                        <MudAlert Severity="Severity.Success">
-                            Valid DAG: @string.Join(" → ", _validationResult.TopologicalOrder)
-                        </MudAlert>
-                    }
-                    else
-                    {
-                        <MudAlert Severity="Severity.Error">
-                            @foreach (var err in _validationResult.Errors)
+                            @if (_proposals.Count > 0)
                             {
-                                <div>@err</div>
+                                <MudDivider Class="my-3" />
+                                <MudText Typo="Typo.subtitle2" Class="mb-2">Patch Proposals</MudText>
+                                @foreach (var proposal in _proposals.Take(5))
+                                {
+                                    <MudPaper Outlined="true" Class="pa-2 mb-2">
+                                        <MudText Typo="Typo.body2"><b>@proposal.Summary</b></MudText>
+                                        <MudText Typo="Typo.caption" Class="d-block mb-1">
+                                            Base v@(proposal.BaseVersion) | Status: @proposal.Status | Valid: @proposal.IsValid
+                                        </MudText>
+                                        @if (!proposal.IsValid && proposal.ValidationErrors.Count > 0)
+                                        {
+                                            <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block mb-1">
+                                                @string.Join("; ", proposal.ValidationErrors)
+                                            </MudText>
+                                        }
+                                        @if (proposal.Status == "Pending")
+                                        {
+                                            <MudStack Row="true" Spacing="1">
+                                                <MudButton Size="MudBlazor.Size.Small" Variant="Variant.Filled" Color="Color.Success" OnClick="() => ApproveProposalAsync(proposal.ProposalId)">
+                                                    Approve
+                                                </MudButton>
+                                                <MudButton Size="MudBlazor.Size.Small" Variant="Variant.Outlined" Color="Color.Error" OnClick="() => RejectProposalAsync(proposal.ProposalId)">
+                                                    Reject
+                                                </MudButton>
+                                            </MudStack>
+                                        }
+                                    </MudPaper>
+                                }
                             }
-                        </MudAlert>
-                    }
-                }
+                        </div>
+                    </MudTabPanel>
+                </MudTabs>
             </MudPaper>
         </MudItem>
     </MudGrid>
@@ -246,10 +327,19 @@
 </MudContainer>
 
 @code {
+    private sealed record ChatUiItem(string Role, string Content);
+
     private BlazorDiagram Diagram { get; set; } = null!;
+    private HubConnection? _hubConnection;
+    private bool _signalRConnected;
     private List<NodeDefinition> _nodeCatalog = [];
     private List<PipelineSummaryDto> _pipelines = [];
     private List<UploadedDatasetDto> _uploadedDatasets = [];
+    private List<PipelinePatchProposalDto> _proposals = [];
+    private List<ChatUiItem> _chatMessages = [];
+    private Guid? _chatSessionId;
+    private string _chatPrompt = string.Empty;
+    private bool _chatBusy;
     private Guid? _selectedPipelineId;
     private Guid _workspaceId = Guid.Empty;
     private string _pipelineName = "New Pipeline";
@@ -279,11 +369,76 @@
             {
                 await LoadPipelineAsync(_pipelines[0].Id);
             }
+
+            await ConnectSignalRAsync();
         }
         catch (Exception ex)
         {
             Snackbar.Add($"Failed to load pipeline workspace: {ex.Message}", Severity.Error);
         }
+    }
+
+    private async Task ConnectSignalRAsync()
+    {
+        if (_workspaceId == Guid.Empty)
+            return;
+
+        _hubConnection = new HubConnectionBuilder()
+            .WithUrl(Navigation.ToAbsoluteUri("/hubs/hermes"), options =>
+            {
+                options.AccessTokenProvider = async () =>
+                {
+                    var tokenResult = await TokenProvider.RequestAccessToken();
+                    return tokenResult.TryGetToken(out var token) ? token.Value : null;
+                };
+            })
+            .WithAutomaticReconnect()
+            .Build();
+
+        _hubConnection.On<RealtimeEventMessage>("PlatformEvent", async evt =>
+        {
+            await InvokeAsync(async () =>
+            {
+                if (evt.EventType is PlatformEvents.PipelineUpdated or PlatformEvents.PipelinePatchApproved && _selectedPipelineId is not null)
+                {
+                    await LoadPipelineAsync(_selectedPipelineId);
+                    await LoadProposalsAsync();
+                }
+                else if (evt.EventType == PlatformEvents.PipelinePatchProposed)
+                {
+                    await LoadProposalsAsync();
+                }
+                else if (evt.EventType == PlatformEvents.PipelineExecutionCompleted && _activeRun is not null)
+                {
+                    await RefreshRunStatusAsync();
+                }
+                StateHasChanged();
+            });
+        });
+
+        _hubConnection.Reconnected += async _ =>
+        {
+            _signalRConnected = true;
+            await _hubConnection.InvokeAsync("JoinWorkspace", _workspaceId.ToString());
+            await InvokeAsync(async () =>
+            {
+                if (_selectedPipelineId is not null)
+                    await LoadPipelineAsync(_selectedPipelineId);
+                await LoadProposalsAsync();
+                await RefreshRunStatusAsync();
+                StateHasChanged();
+            });
+        };
+
+        _hubConnection.Closed += _ =>
+        {
+            _signalRConnected = false;
+            return Task.CompletedTask;
+        };
+
+        await _hubConnection.StartAsync();
+        await _hubConnection.InvokeAsync("JoinWorkspace", _workspaceId.ToString());
+        _signalRConnected = true;
     }
 
     private void OnSelectionChanged(SelectableModel model)
@@ -315,6 +470,15 @@
         _previewResult = null;
 
         RenderGraph(dto.Graph);
+        await LoadProposalsAsync();
+    }
+
+    private async Task LoadProposalsAsync()
+    {
+        var url = _selectedPipelineId is Guid pid
+            ? $"/api/agent/proposals?pipelineId={pid}"
+            : "/api/agent/proposals";
+        _proposals = await Http.GetFromJsonAsync<List<PipelinePatchProposalDto>>(url) ?? [];
     }
 
     private void RenderGraph(PipelineGraph graph)
@@ -343,6 +507,70 @@
             {
                 Diagram.Links.Add(new LinkModel(srcPort, tgtPort));
             }
+        }
+    }
+
+    private async Task SendChatAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_chatPrompt))
+            return;
+
+        var message = _chatPrompt.Trim();
+        _chatPrompt = string.Empty;
+        _chatMessages.Add(new ChatUiItem("user", message));
+        _chatBusy = true;
+
+        try
+        {
+            var uiContext = new UiContextDto(_selectedPipelineId, _currentVersion, _selectedNode?.NodeId, "/pipelines");
+            var response = await Http.PostAsJsonAsync("/api/agent/chat", new AgentChatRequest(_chatSessionId, message, uiContext));
+            response.EnsureSuccessStatusCode();
+
+            var chatResult = await response.Content.ReadFromJsonAsync<AgentChatResponse>();
+            if (chatResult is not null)
+            {
+                _chatSessionId = chatResult.SessionId;
+                _chatMessages.Add(new ChatUiItem("assistant", chatResult.Reply));
+                await LoadProposalsAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _chatMessages.Add(new ChatUiItem("assistant", $"Error: {ex.Message}"));
+        }
+        finally
+        {
+            _chatBusy = false;
+        }
+    }
+
+    private async Task ApproveProposalAsync(Guid proposalId)
+    {
+        var response = await Http.PostAsync($"/api/agent/proposals/{proposalId}/approve", null);
+        if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            Snackbar.Add("Proposal is stale (pipeline version changed).", Severity.Warning);
+            await LoadProposalsAsync();
+            await LoadPipelineAsync(_selectedPipelineId);
+            return;
+        }
+
+        response.EnsureSuccessStatusCode();
+        var updated = await response.Content.ReadFromJsonAsync<PipelineVersionDto>();
+        if (updated is not null)
+        {
+            await LoadPipelineAsync(updated.PipelineId);
+            Snackbar.Add($"Applied patch -> {updated.Name} v{updated.Version}", Severity.Success);
+        }
+    }
+
+    private async Task RejectProposalAsync(Guid proposalId)
+    {
+        var response = await Http.PostAsync($"/api/agent/proposals/{proposalId}/reject", null);
+        if (response.IsSuccessStatusCode)
+        {
+            await LoadProposalsAsync();
+            Snackbar.Add("Patch proposal rejected.", Severity.Info);
         }
     }
 
@@ -550,9 +778,12 @@
             _selectedNode.Configuration[key] = value;
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         if (Diagram is not null)
             Diagram.SelectionChanged -= OnSelectionChanged;
+
+        if (_hubConnection is not null)
+            await _hubConnection.DisposeAsync();
     }
 }

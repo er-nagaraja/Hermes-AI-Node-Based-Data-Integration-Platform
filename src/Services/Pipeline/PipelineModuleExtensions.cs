@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Hermes.Contracts;
+using Hermes.Messaging;
 using Hermes.Nodes.BusinessLogic;
 using Hermes.Nodes.Core;
 using Hermes.Nodes.Databricks;
@@ -232,6 +233,8 @@ public static class PipelineModuleExtensions
             IWorkspaceContextAccessor workspace,
             PipelineDbContext db,
             PipelineGraphValidator validator,
+            IRealtimeEventPublisher realtime,
+            IEventBus eventBus,
             CancellationToken ct) =>
         {
             if (workspace.Current is null)
@@ -287,7 +290,11 @@ public static class PipelineModuleExtensions
             db.PipelineVersions.Add(versionEntity);
             await db.SaveChangesAsync(ct);
 
-            return Results.Ok(ToVersionDto(pipeline, versionEntity));
+            var dto = ToVersionDto(pipeline, versionEntity);
+            await realtime.PublishToWorkspaceAsync(workspaceId, PlatformEvents.PipelineUpdated, new { pipelineId = id, version = nextVersion }, ct);
+            await eventBus.PublishAsync(new EventEnvelope<object>(Guid.NewGuid(), Guid.NewGuid(), workspaceId, PlatformEvents.PipelineUpdated, DateTimeOffset.UtcNow, new { pipelineId = id, version = nextVersion }), ct);
+
+            return Results.Ok(dto);
         }).RequireAuthorization(SecurityConstants.Policies.PipelineWrite);
 
         endpoints.MapDelete("/api/platform/pipelines/{id:guid}", async (

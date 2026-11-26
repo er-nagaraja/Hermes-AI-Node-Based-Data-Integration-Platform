@@ -1,6 +1,11 @@
 using System.ClientModel;
+using Hermes.Agent.Data;
+using Hermes.Agent.Endpoints;
+using Hermes.Agent.Services;
 using Hermes.Mcp;
+using Hermes.Messaging;
 using Hermes.Security;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using OllamaSharp;
 using OpenAI;
@@ -10,7 +15,20 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
 builder.Services.AddHermesJwtAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddHermesAuthorizationPolicies();
+builder.Services.AddHermesMessaging();
 builder.Services.AddHermesMcpModule();
+builder.Services.AddHttpContextAccessor();
+
+var agentDbConn = builder.Configuration.GetConnectionString("AgentDb")
+    ?? throw new InvalidOperationException("ConnectionStrings:AgentDb is required.");
+builder.Services.AddDbContext<AgentDbContext>(options => options.UseNpgsql(agentDbConn));
+
+var platformBaseUrl = builder.Configuration["Services:Platform"] ?? "http://localhost:8080";
+builder.Services.AddHttpClient<PlatformApiClient>(client =>
+{
+    client.BaseAddress = new Uri(platformBaseUrl);
+    client.Timeout = TimeSpan.FromSeconds(60);
+});
 
 builder.Services.AddSingleton<IChatClient>(sp =>
 {
@@ -31,11 +49,20 @@ builder.Services.AddSingleton<IChatClient>(sp =>
     };
 
     return new ChatClientBuilder(innerClient)
-        .UseFunctionInvocation()
+        .UseFunctionInvocation(configure: client =>
+        {
+            client.IncludeDetailedErrors = builder.Environment.IsDevelopment();
+        })
         .Build(sp);
 });
 
 var app = builder.Build();
+
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<AgentDbContext>();
+    await db.Database.EnsureCreatedAsync();
+}
 
 app.UseAuthentication();
 app.UseAuthorization();
@@ -43,6 +70,7 @@ app.UseWorkspaceIsolation();
 
 app.MapDefaultEndpoints();
 app.MapHermesMcpEndpoints();
+app.MapAgentEndpoints();
 app.MapGet("/api/agent/status", (IConfiguration config, IWorkspaceContextAccessor workspace) => Results.Ok(new
 {
     service = "Hermes.Agent",
