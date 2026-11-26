@@ -1,0 +1,439 @@
+name: hermes
+
+# Hermes AI — Node-Based Data Integration Platform (PoC)
+# Matches Sections 4, 10, 12, and 13 of Hermes_PoC_Architecture.md.
+#
+# Usage:
+#   1. Infrastructure only (works immediately without .NET app Dockerfiles):
+#        cp .env.example .env
+#        docker compose up -d
+#   2. Full PoC stack (after scaffolding .NET services and Dockerfiles in infrastructure/docker/):
+#        docker compose --profile apps up -d --build
+
+services:
+  # ---------------------------------------------------------------------------
+  # Infrastructure Services (default profile)
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:19-alpine
+    container_name: hermes-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev_only}
+      POSTGRES_DB: postgres
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:-hermes_identity_dev}
+      PIPELINE_DB_PASSWORD: ${PIPELINE_DB_PASSWORD:-hermes_pipeline_dev}
+      AGENT_DB_PASSWORD: ${AGENT_DB_PASSWORD:-hermes_agent_dev}
+      EXECUTION_DB_PASSWORD: ${EXECUTION_DB_PASSWORD:-hermes_execution_dev}
+      TEMPORAL_DB_PASSWORD: ${TEMPORAL_DB_PASSWORD:-temporal_dev}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./infrastructure/docker/postgres/init-databases.sh:/docker-entrypoint-initdb.d/01-init-databases.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    networks:
+      - hermes-internal
+
+  redis:
+    image: redis:8-alpine
+    container_name: hermes-redis
+    restart: unless-stopped
+    command: >
+      redis-server
+      --appendonly yes
+      --requirepass ${REDIS_PASSWORD:-redis_dev_only}
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=${REDIS_PASSWORD:-redis_dev_only} redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+    networks:
+      - hermes-internal
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    container_name: hermes-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-hermes}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-rabbitmq_dev_only}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-/}
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 768M
+    networks:
+      - hermes-internal
+
+  temporal-server:
+    image: temporalio/auto-setup:latest
+    container_name: hermes-temporal-server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_SEEDS: postgres
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:-temporal_dev}
+      DBNAME: temporal_db
+      VISIBILITY_DBNAME: temporal_visibility
+      SKIP_DB_CREATE: "true"
+      SKIP_SCHEMA_SETUP: "false"
+      BIND_ON_IP: 0.0.0.0
+    ports:
+      - "127.0.0.1:7233:7233"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "if command -v temporal >/dev/null 2>&1; then temporal operator cluster health --address 127.0.0.1:7233; elif command -v tctl >/dev/null 2>&1; then tctl --address 127.0.0.1:7233 cluster health; else nc -z 127.0.0.1 7233; fi",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    networks:
+      - hermes-internal
+
+  temporal-ui:
+    image: temporalio/ui:2.58.1
+    container_name: hermes-temporal-ui
+    restart: unless-stopped
+    depends_on:
+      temporal-server:
+        condition: service_healthy
+    environment:
+      TEMPORAL_ADDRESS: temporal-server:7233
+      TEMPORAL_CORS_ORIGINS: http://localhost:3000
+    ports:
+      - "127.0.0.1:8233:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    networks:
+      - hermes-internal
+
+  aspire-dashboard:
+    image: mcr.microsoft.com/aspire/dashboard:17.0
+    container_name: hermes-aspire-dashboard
+    restart: unless-stopped
+    environment:
+      DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: ${ASPIRE_ALLOW_ANONYMOUS:-true}
+      DOTNET_DASHBOARD_OTLP_ENDPOINT_URL: http://0.0.0.0:18889
+      DOTNET_DASHBOARD_OTLP_HTTP_ENDPOINT_URL: http://0.0.0.0:18890
+    ports:
+      - "127.0.0.1:18888:18888" # Web UI
+      - "127.0.0.1:4317:18889"  # OTLP gRPC for host-run services
+      - "127.0.0.1:4318:18890"  # OTLP HTTP for host-run services
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+    networks:
+      - hermes-internal
+
+  # Optional containerized Ollama (enable with `--profile llm`, or point LLM_ENDPOINT to host Ollama/LM Studio/vLLM)
+  ollama:
+    profiles: ["llm"]
+    image: ollama/ollama:latest
+    container_name: hermes-ollama
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - hermes-internal
+
+  # ---------------------------------------------------------------------------
+  # Application Services (6 PoC deployment units — enabled with `--profile apps`)
+  # Requires .NET solution & Dockerfiles under infrastructure/docker/
+  # ---------------------------------------------------------------------------
+  hermes-gateway:
+    profiles: ["apps"]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Gateway.Dockerfile
+    container_name: hermes-gateway
+    restart: unless-stopped
+    depends_on:
+      hermes-web:
+        condition: service_healthy
+      hermes-identity:
+        condition: service_healthy
+      hermes-platform:
+        condition: service_healthy
+      hermes-agent:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: "8080"
+      OTEL_SERVICE_NAME: hermes-gateway
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
+      Services__Web: http://hermes-web:8080
+      Services__Identity: http://hermes-identity:8080
+      Services__Platform: http://hermes-platform:8080
+      Services__Agent: http://hermes-agent:8080
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+    networks:
+      - hermes-edge
+      - hermes-internal
+
+  hermes-web:
+    profiles: ["apps"]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Web.Dockerfile
+    container_name: hermes-web
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: "8080"
+      OTEL_SERVICE_NAME: hermes-web
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    networks:
+      - hermes-internal
+
+  hermes-identity:
+    profiles: ["apps"]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Identity.Dockerfile
+    container_name: hermes-identity
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: "8080"
+      OTEL_SERVICE_NAME: hermes-identity
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
+      ConnectionStrings__IdentityDb: Host=postgres;Port=5432;Database=identity_db;Username=hermes_identity;Password=${IDENTITY_DB_PASSWORD:-hermes_identity_dev}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+    networks:
+      - hermes-internal
+
+  hermes-platform:
+    profiles: ["apps"]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Platform.Dockerfile
+    container_name: hermes-platform
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      temporal-server:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: "8080"
+      OTEL_SERVICE_NAME: hermes-platform
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
+      ConnectionStrings__PipelineDb: Host=postgres;Port=5432;Database=pipeline_db;Username=hermes_pipeline;Password=${PIPELINE_DB_PASSWORD:-hermes_pipeline_dev}
+      ConnectionStrings__ExecutionDb: Host=postgres;Port=5432;Database=execution_db;Username=hermes_execution;Password=${EXECUTION_DB_PASSWORD:-hermes_execution_dev}
+      ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD:-redis_dev_only}
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER:-hermes}:${RABBITMQ_PASSWORD:-rabbitmq_dev_only}@rabbitmq:5672/
+      Temporal__TargetHost: temporal-server:7233
+      Temporal__Namespace: default
+      DatasetStorage__RootPath: /var/lib/hermes/datasets
+    volumes:
+      - hermes_datasets:/var/lib/hermes/datasets
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    networks:
+      - hermes-internal
+
+  hermes-agent:
+    profiles: ["apps"]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Agent.Dockerfile
+    container_name: hermes-agent
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      hermes-platform:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: "8080"
+      OTEL_SERVICE_NAME: hermes-agent
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
+      ConnectionStrings__AgentDb: Host=postgres;Port=5432;Database=agent_db;Username=hermes_agent;Password=${AGENT_DB_PASSWORD:-hermes_agent_dev}
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER:-hermes}:${RABBITMQ_PASSWORD:-rabbitmq_dev_only}@rabbitmq:5672/
+      Services__Platform: http://hermes-platform:8080
+      LLM__Provider: ${LLM_PROVIDER:-openai-compatible}
+      LLM__Endpoint: ${LLM_ENDPOINT:-http://host.docker.internal:12434/engines/v1}
+      LLM__ModelId: ${LLM_MODEL_ID:-docker.io/ai/gemma4:e2b-q4_K_M}
+      LLM__ApiKey: ${LLM_API_KEY:-local-llm}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    networks:
+      - hermes-internal
+
+  hermes-worker:
+    profiles: ["apps"]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Worker.Dockerfile
+    container_name: hermes-worker
+    restart: unless-stopped
+    depends_on:
+      temporal-server:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      DOTNET_ENVIRONMENT: Development
+      OTEL_SERVICE_NAME: hermes-worker
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
+      Temporal__TargetHost: temporal-server:7233
+      Temporal__Namespace: default
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER:-hermes}:${RABBITMQ_PASSWORD:-rabbitmq_dev_only}@rabbitmq:5672/
+      DatasetStorage__RootPath: /var/lib/hermes/datasets
+      Databricks__Host: ${DATABRICKS_HOST:-}
+      Databricks__WarehouseId: ${DATABRICKS_WAREHOUSE_ID:-}
+      Databricks__Token: ${DATABRICKS_TOKEN:-}
+      Databricks__Catalog: ${DATABRICKS_CATALOG:-hermes}
+      Databricks__Schema: ${DATABRICKS_SCHEMA:-raw}
+    volumes:
+      - hermes_datasets:/var/lib/hermes/datasets
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1536M
+    networks:
+      - hermes-internal
+
+volumes:
+  postgres_data:
+  redis_data:
+  rabbitmq_data:
+  hermes_datasets:
+  ollama_data:
+
+networks:
+  hermes-edge:
+    driver: bridge
+  hermes-internal:
+    driver: bridge

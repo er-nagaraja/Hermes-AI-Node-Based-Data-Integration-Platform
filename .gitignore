@@ -1,0 +1,23 @@
+# Build artifacts
+bin/
+obj/
+out/
+publish/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Environment & secrets
+.env
+*.pfx
+*.key
+*.sqlite
+*.db
+
+# IDE / OS
+.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

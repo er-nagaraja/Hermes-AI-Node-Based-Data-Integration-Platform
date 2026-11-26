@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <ItemGroup>
+    <PackageReference Include="Temporalio.Extensions.Hosting" />
+    <PackageReference Include="Temporalio.Extensions.OpenTelemetry" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\aspire\Hermes.ServiceDefaults\Hermes.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Contracts\Hermes.Contracts.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Observability\Hermes.Observability.csproj" />
+    <ProjectReference Include="..\..\Nodes\Start\Hermes.Nodes.Start.csproj" />
+    <ProjectReference Include="..\..\Nodes\End\Hermes.Nodes.End.csproj" />
+    <ProjectReference Include="..\PipelineWorker\Hermes.Workers.Pipeline.csproj" />
+    <ProjectReference Include="..\SourceWorker\Hermes.Workers.Source.csproj" />
+    <ProjectReference Include="..\TransformationWorker\Hermes.Workers.Transformation.csproj" />
+    <ProjectReference Include="..\DestinationWorker\Hermes.Workers.Destination.csproj" />
+  </ItemGroup>
+</Project>

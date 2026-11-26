@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\aspire\Hermes.ServiceDefaults\Hermes.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Observability\Hermes.Observability.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Security\Hermes.Security.csproj" />
+    <ProjectReference Include="..\Pipeline\Hermes.Pipeline.csproj" />
+    <ProjectReference Include="..\Realtime\Hermes.Realtime.csproj" />
+    <ProjectReference Include="..\Execution\Hermes.Execution.csproj" />
+  </ItemGroup>
+</Project>

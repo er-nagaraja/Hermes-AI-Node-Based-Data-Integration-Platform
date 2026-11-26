@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="NJsonSchema" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\BuildingBlocks\Contracts\Hermes.Contracts.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Messaging\Hermes.Messaging.csproj" />
+    <ProjectReference Include="..\..\Nodes\Core\Hermes.Nodes.Core.csproj" />
+    <ProjectReference Include="..\..\Nodes\Start\Hermes.Nodes.Start.csproj" />
+    <ProjectReference Include="..\..\Nodes\SQLite\Hermes.Nodes.SQLite.csproj" />
+    <ProjectReference Include="..\..\Nodes\BusinessLogic\Hermes.Nodes.BusinessLogic.csproj" />
+    <ProjectReference Include="..\..\Nodes\Databricks\Hermes.Nodes.Databricks.csproj" />
+    <ProjectReference Include="..\..\Nodes\End\Hermes.Nodes.End.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Temporalio" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Nodes\BusinessLogic\Hermes.Nodes.BusinessLogic.csproj" />
+  </ItemGroup>
+</Project>
