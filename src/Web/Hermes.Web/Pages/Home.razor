@@ -27,13 +27,18 @@
 
         <AuthorizeView>
             <Authorized Context="auth">
-                <MudText Typo="Typo.body2" Class="mb-3">
+                <MudText Typo="Typo.body2" Class="mb-4">
                     Workspace: <b>@(auth.User.FindFirst("workspace_id")?.Value ?? "none")</b> |
                     Role: <b>@(auth.User.FindFirst("workspace_role")?.Value ?? "unknown")</b>
                 </MudText>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CheckProtectedEndpointsAsync">
-                    Verify Protected APIs
-                </MudButton>
+                <MudStack Row="true" Spacing="2">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="/pipelines">
+                        Open Pipeline Editor
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="CheckProtectedEndpointsAsync">
+                        Verify Protected APIs
+                    </MudButton>
+                </MudStack>
                 @if (!string.IsNullOrWhiteSpace(_apiStatus))
                 {
                     <MudAlert Severity="Severity.Info" Class="mt-4">@_apiStatus</MudAlert>

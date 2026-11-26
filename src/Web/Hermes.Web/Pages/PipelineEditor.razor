@@ -1,0 +1,367 @@
+@page "/pipelines"
+@attribute [Authorize]
+@implements IDisposable
+@inject HttpClient Http
+@inject ISnackbar Snackbar
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="mt-4">
+    <MudPaper Class="pa-3 mb-3">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
+            <MudSelect T="Guid?" Label="Saved Pipelines" Value="_selectedPipelineId" ValueChanged="LoadPipelineAsync" Style="min-width:260px;">
+                @foreach (var p in _pipelines)
+                {
+                    <MudSelectItem T="Guid?" Value="@p.Id">@p.Name (v@(p.LatestVersion))</MudSelectItem>
+                }
+            </MudSelect>
+            <MudTextField @bind-Value="_pipelineName" Label="Pipeline Name" Style="min-width:240px;" />
+            <MudChip T="string" Color="Color.Info" Variant="Variant.Outlined">v@(_currentVersion)</MudChip>
+            <MudButton Variant="Variant.Outlined" OnClick="NewPipeline">New</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="ValidateCurrentAsync">Validate</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SavePipelineAsync">Save Version</MudButton>
+            <MudButton Variant="Variant.Text" Href="/">Home</MudButton>
+        </MudStack>
+    </MudPaper>
+
+    <MudGrid Spacing="2">
+        <!-- Left: Node Library -->
+        <MudItem xs="12" md="3">
+            <MudPaper Class="pa-3" Style="height: 620px; overflow-y: auto;">
+                <MudText Typo="Typo.h6" Class="mb-2">Node Library</MudText>
+                @foreach (var group in _nodeCatalog.GroupBy(n => n.Category))
+                {
+                    <MudText Typo="Typo.subtitle2" Color="Color.Primary" Class="mt-3 mb-1">@group.Key</MudText>
+                    @foreach (var nodeDef in group)
+                    {
+                        <MudButton Variant="Variant.Outlined"
+                                   FullWidth="true"
+                                   Class="mb-2 justify-start"
+                                   OnClick="() => AddNodeToCanvas(nodeDef)">
+                            + @nodeDef.DisplayName
+                        </MudButton>
+                    }
+                }
+            </MudPaper>
+        </MudItem>
+
+        <!-- Center: Blazor.Diagrams Canvas -->
+        <MudItem xs="12" md="6">
+            <MudPaper Style="height: 620px; position: relative; overflow: hidden; border: 1px solid #cbd5e1;">
+                <CascadingValue Value="Diagram" IsFixed="true">
+                    <DiagramCanvas />
+                </CascadingValue>
+            </MudPaper>
+        </MudItem>
+
+        <!-- Right: Dynamic Node Configuration Form -->
+        <MudItem xs="12" md="3">
+            <MudPaper Class="pa-3" Style="height: 620px; overflow-y: auto;">
+                <MudText Typo="Typo.h6" Class="mb-2">Node Configuration</MudText>
+                @if (_selectedNode is null)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">
+                        Select a node on the canvas to configure its properties.
+                    </MudText>
+                }
+                else
+                {
+                    <MudText Typo="Typo.subtitle1" Class="mb-1">@_selectedNode.Definition.DisplayName</MudText>
+                    <MudText Typo="Typo.caption" Class="mb-3 d-block">Type: @_selectedNode.Definition.Type | ID: @_selectedNode.NodeId</MudText>
+
+                    @foreach (var field in _selectedNode.Definition.UiSchema)
+                    {
+                        @if (field.FieldType == "select" && field.Options is not null)
+                        {
+                            <MudSelect T="string"
+                                       Label="@field.Label"
+                                       HelperText="@field.Description"
+                                       Required="@field.Required"
+                                       Value="@GetConfigString(field.Key, field.DefaultValue)"
+                                       ValueChanged="v => SetConfigValue(field.Key, v)"
+                                       Class="mb-3">
+                                @foreach (var opt in field.Options)
+                                {
+                                    <MudSelectItem T="string" Value="@opt">@opt</MudSelectItem>
+                                }
+                            </MudSelect>
+                        }
+                        else if (field.FieldType == "checkbox")
+                        {
+                            <MudCheckBox T="bool"
+                                         Label="@field.Label"
+                                         Value="@GetConfigBool(field.Key)"
+                                         ValueChanged="v => SetConfigValue(field.Key, v)"
+                                         Class="mb-2" />
+                        }
+                        else if (field.FieldType == "textarea")
+                        {
+                            <MudTextField T="string"
+                                          Label="@field.Label"
+                                          HelperText="@field.Description"
+                                          Required="@field.Required"
+                                          Lines="4"
+                                          Value="@GetConfigString(field.Key, field.DefaultValue)"
+                                          ValueChanged="v => SetConfigValue(field.Key, v)"
+                                          Class="mb-3" />
+                        }
+                        else
+                        {
+                            <MudTextField T="string"
+                                          Label="@field.Label"
+                                          HelperText="@field.Description"
+                                          Required="@field.Required"
+                                          Value="@GetConfigString(field.Key, field.DefaultValue)"
+                                          ValueChanged="v => SetConfigValue(field.Key, v)"
+                                          Class="mb-3" />
+                        }
+                    }
+
+                    <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="RemoveSelectedNode" Class="mt-2">
+                        Remove Node
+                    </MudButton>
+                }
+
+                @if (_validationResult is not null)
+                {
+                    <MudDivider Class="my-4" />
+                    @if (_validationResult.IsValid)
+                    {
+                        <MudAlert Severity="Severity.Success">
+                            Valid DAG: @string.Join(" → ", _validationResult.TopologicalOrder)
+                        </MudAlert>
+                    }
+                    else
+                    {
+                        <MudAlert Severity="Severity.Error">
+                            @foreach (var err in _validationResult.Errors)
+                            {
+                                <div>@err</div>
+                            }
+                        </MudAlert>
+                    }
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+</MudContainer>
+
+@code {
+    private BlazorDiagram Diagram { get; set; } = null!;
+    private List<NodeDefinition> _nodeCatalog = [];
+    private List<PipelineSummaryDto> _pipelines = [];
+    private Guid? _selectedPipelineId;
+    private Guid _workspaceId = Guid.Empty;
+    private string _pipelineName = "New Pipeline";
+    private int _currentVersion = 0;
+    private HermesNodeModel? _selectedNode;
+    private PipelineValidationResponse? _validationResult;
+    private int _nodeCounter;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Diagram = new BlazorDiagram(new BlazorDiagramOptions
+        {
+            GridSize = 20,
+            AllowMultiSelection = false
+        });
+        Diagram.SelectionChanged += OnSelectionChanged;
+
+        try
+        {
+            _nodeCatalog = await Http.GetFromJsonAsync<List<NodeDefinition>>("/api/platform/nodes") ?? [];
+            _pipelines = await Http.GetFromJsonAsync<List<PipelineSummaryDto>>("/api/platform/pipelines") ?? [];
+
+            if (_pipelines.Count > 0)
+            {
+                await LoadPipelineAsync(_pipelines[0].Id);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to load pipeline workspace: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private void OnSelectionChanged(SelectableModel model)
+    {
+        if (model is HermesNodeModel node && node.Selected)
+        {
+            _selectedNode = node;
+            StateHasChanged();
+        }
+        else if (model == _selectedNode && !model.Selected)
+        {
+            _selectedNode = null;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadPipelineAsync(Guid? pipelineId)
+    {
+        if (pipelineId is null) return;
+
+        var dto = await Http.GetFromJsonAsync<PipelineVersionDto>($"/api/platform/pipelines/{pipelineId}");
+        if (dto is null) return;
+
+        _selectedPipelineId = dto.PipelineId;
+        _workspaceId = dto.WorkspaceId;
+        _pipelineName = dto.Name;
+        _currentVersion = dto.Version;
+        _validationResult = new PipelineValidationResponse(dto.IsValid, dto.ValidationErrors, []);
+
+        RenderGraph(dto.Graph);
+    }
+
+    private void RenderGraph(PipelineGraph graph)
+    {
+        Diagram.Links.Clear();
+        Diagram.Nodes.Clear();
+        _selectedNode = null;
+
+        var nodeById = new Dictionary<string, HermesNodeModel>(StringComparer.Ordinal);
+        foreach (var inst in graph.Nodes)
+        {
+            var def = _nodeCatalog.FirstOrDefault(d => d.Type == inst.Type);
+            if (def is null) continue;
+
+            var model = new HermesNodeModel(inst.Id, def, new Point(inst.Position.X, inst.Position.Y), inst.Configuration);
+            Diagram.Nodes.Add(model);
+            nodeById[inst.Id] = model;
+        }
+
+        foreach (var edge in graph.Edges)
+        {
+            if (nodeById.TryGetValue(edge.SourceNodeId, out var src)
+                && nodeById.TryGetValue(edge.TargetNodeId, out var tgt)
+                && src.OutputPorts.TryGetValue(edge.SourcePort, out var srcPort)
+                && tgt.InputPorts.TryGetValue(edge.TargetPort, out var tgtPort))
+            {
+                Diagram.Links.Add(new LinkModel(srcPort, tgtPort));
+            }
+        }
+    }
+
+    private void NewPipeline()
+    {
+        _selectedPipelineId = null;
+        _pipelineName = "Untitled Pipeline";
+        _currentVersion = 0;
+        _selectedNode = null;
+        _validationResult = null;
+        Diagram.Links.Clear();
+        Diagram.Nodes.Clear();
+    }
+
+    private void AddNodeToCanvas(NodeDefinition def)
+    {
+        _nodeCounter++;
+        var id = $"{def.Category.ToLowerInvariant()}-{_nodeCounter}-{Guid.NewGuid().ToString("N")[..4]}";
+        var x = 80 + (Diagram.Nodes.Count * 220);
+        var model = new HermesNodeModel(id, def, new Point(x, 180));
+        Diagram.Nodes.Add(model);
+    }
+
+    private void RemoveSelectedNode()
+    {
+        if (_selectedNode is null) return;
+        Diagram.Nodes.Remove(_selectedNode);
+        _selectedNode = null;
+    }
+
+    private PipelineGraph BuildGraphFromCanvas()
+    {
+        var nodes = Diagram.Nodes
+            .OfType<HermesNodeModel>()
+            .Select(n => new NodeInstance(
+                n.NodeId,
+                n.Definition.Type,
+                n.Definition.Version,
+                new Dictionary<string, object?>(n.Configuration),
+                new CanvasPosition(n.Position.X, n.Position.Y)))
+            .ToList();
+
+        var edges = new List<PipelineEdge>();
+        var edgeIndex = 1;
+        foreach (var link in Diagram.Links)
+        {
+            if (link.Source is SinglePortAnchor srcAnchor
+                && link.Target is SinglePortAnchor tgtAnchor
+                && srcAnchor.Port.Parent is HermesNodeModel srcNode
+                && tgtAnchor.Port.Parent is HermesNodeModel tgtNode
+                && srcNode.PortNames.TryGetValue(srcAnchor.Port, out var srcPortName)
+                && tgtNode.PortNames.TryGetValue(tgtAnchor.Port, out var tgtPortName))
+            {
+                edges.Add(new PipelineEdge($"e-{edgeIndex++}", srcNode.NodeId, srcPortName, tgtNode.NodeId, tgtPortName));
+            }
+        }
+
+        return new PipelineGraph(
+            _selectedPipelineId ?? Guid.Empty,
+            _workspaceId,
+            _pipelineName,
+            Math.Max(1, _currentVersion),
+            nodes,
+            edges);
+    }
+
+    private async Task ValidateCurrentAsync()
+    {
+        var graph = BuildGraphFromCanvas();
+        var response = await Http.PostAsJsonAsync("/api/platform/pipelines/validate", graph);
+        _validationResult = await response.Content.ReadFromJsonAsync<PipelineValidationResponse>();
+    }
+
+    private async Task SavePipelineAsync()
+    {
+        var graph = BuildGraphFromCanvas();
+        HttpResponseMessage response;
+        if (_selectedPipelineId is null)
+        {
+            response = await Http.PostAsJsonAsync("/api/platform/pipelines", new CreatePipelineRequest(_pipelineName, null, graph));
+        }
+        else
+        {
+            response = await Http.PutAsJsonAsync($"/api/platform/pipelines/{_selectedPipelineId}", new UpdatePipelineRequest(_pipelineName, null, _currentVersion, graph));
+        }
+
+        if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            Snackbar.Add("Stale version conflict. Reloading latest pipeline.", Severity.Warning);
+            await LoadPipelineAsync(_selectedPipelineId);
+            return;
+        }
+
+        response.EnsureSuccessStatusCode();
+        var saved = await response.Content.ReadFromJsonAsync<PipelineVersionDto>();
+        if (saved is not null)
+        {
+            _selectedPipelineId = saved.PipelineId;
+            _currentVersion = saved.Version;
+            _validationResult = new PipelineValidationResponse(saved.IsValid, saved.ValidationErrors, []);
+            _pipelines = await Http.GetFromJsonAsync<List<PipelineSummaryDto>>("/api/platform/pipelines") ?? [];
+            Snackbar.Add($"Saved {saved.Name} v{saved.Version}", Severity.Success);
+        }
+    }
+
+    private string GetConfigString(string key, string? defaultValue) =>
+        _selectedNode is not null && _selectedNode.Configuration.TryGetValue(key, out var val) && val is not null
+            ? val.ToString() ?? string.Empty
+            : defaultValue ?? string.Empty;
+
+    private bool GetConfigBool(string key) =>
+        _selectedNode is not null
+        && _selectedNode.Configuration.TryGetValue(key, out var val)
+        && bool.TryParse(val?.ToString(), out var b)
+        && b;
+
+    private void SetConfigValue(string key, object? value)
+    {
+        if (_selectedNode is not null)
+            _selectedNode.Configuration[key] = value;
+    }
+
+    public void Dispose()
+    {
+        if (Diagram is not null)
+            Diagram.SelectionChanged -= OnSelectionChanged;
+    }
+}

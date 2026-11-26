@@ -25,6 +25,30 @@ public static class PlatformEvents
 
 public sealed record CanvasPosition(double X, double Y);
 
+public sealed record PortDefinition(string Name, string DataKind = "dataset", bool Required = false);
+
+public sealed record UiFieldDescriptor(
+    string Key,
+    string Label,
+    string FieldType,
+    bool Required = false,
+    string? DefaultValue = null,
+    string? Description = null,
+    IReadOnlyList<string>? Options = null);
+
+public sealed record NodeDefinition(
+    string Type,
+    string Version,
+    string DisplayName,
+    string Category,
+    string Description,
+    string ExecutorKey,
+    IReadOnlyList<PortDefinition> InputPorts,
+    IReadOnlyList<PortDefinition> OutputPorts,
+    IReadOnlyList<string> Capabilities,
+    string ConfigSchemaJson,
+    IReadOnlyList<UiFieldDescriptor> UiSchema);
+
 public sealed record NodeInstance(
     string Id,
     string Type,
@@ -46,3 +70,53 @@ public sealed record PipelineGraph(
     int Version,
     IReadOnlyList<NodeInstance> Nodes,
     IReadOnlyList<PipelineEdge> Edges);
+
+public sealed record PipelineSummaryDto(
+    Guid Id,
+    Guid WorkspaceId,
+    string Name,
+    string? Description,
+    int LatestVersion,
+    DateTimeOffset UpdatedAtUtc);
+
+public sealed record PipelineVersionDto(
+    Guid PipelineId,
+    Guid WorkspaceId,
+    string Name,
+    string? Description,
+    int Version,
+    bool IsValid,
+    IReadOnlyList<string> ValidationErrors,
+    PipelineGraph Graph,
+    DateTimeOffset CreatedAtUtc);
+
+public sealed record CreatePipelineRequest(
+    string Name,
+    string? Description,
+    PipelineGraph Graph);
+
+public sealed record UpdatePipelineRequest(
+    string Name,
+    string? Description,
+    int ExpectedVersion,
+    PipelineGraph Graph);
+
+public sealed record PipelineValidationResponse(
+    bool IsValid,
+    IReadOnlyList<string> Errors,
+    IReadOnlyList<string> TopologicalOrder);
+
+public sealed record ConnectionReferenceDto(
+    Guid Id,
+    Guid WorkspaceId,
+    string Name,
+    string Kind,
+    string SecretRef,
+    Dictionary<string, string> Metadata,
+    DateTimeOffset CreatedAtUtc);
+
+public sealed record CreateConnectionReferenceRequest(
+    string Name,
+    string Kind,
+    string SecretRef,
+    Dictionary<string, string>? Metadata);

@@ -17,5 +17,6 @@
     <ProjectReference Include="..\..\src\Nodes\BusinessLogic\Hermes.Nodes.BusinessLogic.csproj" />
     <ProjectReference Include="..\..\src\Nodes\Databricks\Hermes.Nodes.Databricks.csproj" />
     <ProjectReference Include="..\..\src\Nodes\End\Hermes.Nodes.End.csproj" />
+    <ProjectReference Include="..\..\src\Services\Pipeline\Hermes.Pipeline.csproj" />
   </ItemGroup>
 </Project>

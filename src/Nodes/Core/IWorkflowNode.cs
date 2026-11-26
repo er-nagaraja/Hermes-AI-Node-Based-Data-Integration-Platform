@@ -1,3 +1,7 @@
+using System.Text.Json;
+using Hermes.Contracts;
+using NJsonSchema;
+
 namespace Hermes.Nodes.Core;
 
 public sealed record NodeContext(
@@ -29,7 +33,38 @@ public sealed record NodeResult(
 public interface IWorkflowNode
 {
     string Type { get; }
+    NodeDefinition Descriptor { get; }
     Task<ValidationResult> ValidateAsync(NodeContext context, CancellationToken ct);
     Task<NodePreview> PreviewAsync(NodeContext context, CancellationToken ct);
     Task<NodeResult> ExecuteAsync(NodeContext context, CancellationToken ct);
+}
+
+public static class NodeSchemaHelper
+{
+    public static string GenerateJsonSchema<TConfig>() =>
+        JsonSchema.FromType<TConfig>().ToJson();
+
+    public static string? GetString(IReadOnlyDictionary<string, object?> config, string key)
+    {
+        if (!config.TryGetValue(key, out var raw) || raw is null)
+            return null;
+
+        if (raw is JsonElement je)
+        {
+            return je.ValueKind switch
+            {
+                JsonValueKind.String => je.GetString(),
+                JsonValueKind.Null or JsonValueKind.Undefined => null,
+                _ => je.ToString()
+            };
+        }
+
+        return raw.ToString();
+    }
+
+    public static int? GetInt(IReadOnlyDictionary<string, object?> config, string key)
+    {
+        var str = GetString(config, key);
+        return int.TryParse(str, out var value) ? value : null;
+    }
 }

@@ -9,11 +9,13 @@ builder.AddServiceDefaults();
 builder.Services.AddHermesJwtAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddHermesAuthorizationPolicies();
 
-builder.Services.AddPipelineModule();
+builder.Services.AddPipelineModule(builder.Configuration);
 builder.Services.AddRealtimeModule(builder.Configuration);
 builder.Services.AddExecutionModule();
 
 var app = builder.Build();
+
+await PipelineModuleExtensions.InitializePipelineDbAsync(app.Services);
 
 app.UseAuthentication();
 app.UseAuthorization();
